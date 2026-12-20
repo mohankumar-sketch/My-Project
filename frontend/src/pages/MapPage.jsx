@@ -566,6 +566,13 @@ export default function MapPage({
         />
 
         <div className="map-floating-banners">
+          {toast && (
+            <div className="ds-toast" role="status">
+              <strong>{toast.title}</strong>
+              {toast.body && <div className="ds-toast-body">{toast.body}</div>}
+            </div>
+          )}
+
           {!isOnline && (
             <div className="alert-box alert-warning" role="status">
               <strong>Offline mode:</strong> Showing cached shelters
@@ -601,13 +608,6 @@ export default function MapPage({
             </div>
           )}
         </div>
-
-        {toast && (
-          <div className="ds-toast" role="status">
-            <strong>{toast.title}</strong>
-            {toast.body && <div style={{ marginTop: 2 }}>{toast.body}</div>}
-          </div>
-        )}
 
         {!hasRenderableCenter && (
           <div className="map-empty-overlay">

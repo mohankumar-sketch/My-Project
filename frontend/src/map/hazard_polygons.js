@@ -26,9 +26,9 @@ export const TIER_STYLES = Object.freeze({
   }),
   ORANGE: Object.freeze({
     fillColor: "#f97316",
-    fillOpacity: 0.3,
+    fillOpacity: 0.18,
     color: "#f97316",
-    opacity: 0.85,
+    opacity: 0.72,
     weight: 1.8,
     interactive: true,
     className: "hazard-polygon hazard-polygon--orange",

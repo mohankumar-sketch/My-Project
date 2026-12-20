@@ -35,7 +35,8 @@ describe("hazard_polygons", () => {
     expect(TIER_STYLES.RED.weight).toBe(2.6);
 
     expect(TIER_STYLES.ORANGE.fillColor).toBe("#f97316");
-    expect(TIER_STYLES.ORANGE.fillOpacity).toBe(0.3);
+    expect(TIER_STYLES.ORANGE.fillOpacity).toBe(0.18);
+    expect(TIER_STYLES.ORANGE.opacity).toBe(0.72);
     expect(TIER_STYLES.ORANGE.weight).toBe(1.8);
 
     expect(TIER_STYLES.YELLOW.fillColor).toBe("#eab308");
