@@ -1,41 +1,85 @@
-import { Shield, ChevronRight, X } from "lucide-react";
+import { Shield, ChevronRight, X, MapPin, AlertTriangle } from "lucide-react";
+import { formatCardinalCoords } from "../services/locationService.js";
+
+const BADGE_MAP = {
+  GREEN: { label: "SAFE", className: "ds-status-badge--safe" },
+  ORANGE: { label: "ORANGE", className: "ds-status-badge--orange" },
+  RED: { label: "RED", className: "ds-status-badge--red" },
+  UNAVAILABLE: { label: "UNAVAILABLE", className: "ds-status-badge--unavailable" },
+};
 
 export default function PopupCard({
-  title = "Nearest shelters",
+  title = "You are here",
+  areaLabel = "Local Area",
   latitude = null,
   longitude = null,
+  zoneStatus = "UNAVAILABLE",
+  zoneDescription = "data unavailable",
+  statusMessage = "Live hazard telemetry unavailable.",
+  isLiveTracking = false,
   shelters = [],
-  emptyMessage = "No eligible shelter records available.",
+  emptyMessage = "No official shelter records loaded yet.",
   onSelectShelter,
   onClose,
 }) {
-  const hasCoords =
-    typeof latitude === "number" &&
-    Number.isFinite(latitude) &&
-    typeof longitude === "number" &&
-    Number.isFinite(longitude);
+  const badge = BADGE_MAP[zoneStatus] || BADGE_MAP.UNAVAILABLE;
+  const coordsText = formatCardinalCoords(latitude, longitude, 5);
 
   return (
     <section className="ds-popup-card" aria-label={title}>
-      <div className="ds-popup-header">
-        <div>
+      <div className="ds-popup-header ds-popup-header--divided">
+        <div className="ds-popup-title-row">
+          <MapPin
+            size={18}
+            strokeWidth={2}
+            className="ds-popup-pin"
+            aria-hidden="true"
+          />
           <h2 className="ds-popup-title">{title}</h2>
-          <p className="ds-popup-coords">
-            {hasCoords
-              ? `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
-              : "Coordinates unavailable"}
-          </p>
+          {isLiveTracking && (
+            <span className="ds-live-indicator" title="Live GPS active" aria-label="Live GPS active" />
+          )}
         </div>
-        {onClose && (
-          <button
-            type="button"
-            className="ds-popup-close"
-            onClick={onClose}
-            aria-label="Close popup card"
-          >
-            <X size={15} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        )}
+
+        <div className="ds-popup-header-right">
+          <span className={`ds-status-badge ${badge.className}`}>
+            {badge.label}
+          </span>
+          {onClose && (
+            <button
+              type="button"
+              className="ds-popup-close"
+              onClick={onClose}
+              aria-label="Close popup card"
+            >
+              <X size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="ds-popup-body">
+        <div className="ds-popup-area">{areaLabel}</div>
+        <p className="ds-popup-coords">{coordsText}</p>
+        <p className="ds-popup-zone-line">
+          <span className="ds-popup-zone-label">Zone:</span>{" "}
+          <strong>{zoneDescription}</strong>
+        </p>
+
+        <div className="ds-popup-callout">
+          <AlertTriangle
+            size={16}
+            strokeWidth={2}
+            className="ds-popup-callout-icon"
+            aria-hidden="true"
+          />
+          <span>{statusMessage}</span>
+        </div>
+      </div>
+
+      <div className="ds-popup-shelters-head">
+        <span className="ds-popup-section-label">NEAREST SHELTERS</span>
+        <span className="ds-popup-nav-hint">Click to navigate</span>
       </div>
 
       {shelters.length === 0 ? (
@@ -51,7 +95,7 @@ export default function PopupCard({
                 ? `${shelter.distanceKm.toFixed(1)} km`
                 : "—";
             const statusText = shelter.safetyConfirmed
-              ? `Cap: ${shelter.capacity ?? "Unknown"}`
+              ? null
               : `status unconfirmed · Cap: ${shelter.capacity ?? "Unknown"}`;
 
             return (
@@ -71,7 +115,9 @@ export default function PopupCard({
                   <div className="ds-shelter-name">
                     {shelter.name || "Unnamed shelter"}
                   </div>
-                  <div className="ds-shelter-meta">{statusText}</div>
+                  {statusText && (
+                    <div className="ds-shelter-meta">{statusText}</div>
+                  )}
                 </div>
                 <span className="ds-shelter-distance">
                   {distanceText}

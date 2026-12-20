@@ -20,15 +20,18 @@ import {
   loadCachedHazard,
   cacheAlertsSnapshot,
   loadCachedAlerts,
+  cacheApBoundary,
+  loadCachedApBoundary,
 } from "../utils/offlineCache.js";
 import {
   getNetworkConnected,
   subscribeNetworkStatus,
 } from "../services/networkService.js";
+import { watchUserLocation } from "../services/locationService.js";
 import {
   fetchHazardZones,
   fetchAlerts,
-  sendSosAlert,
+  fetchApBoundary,
 } from "../services/apiClient.js";
 
 function formatTimestamp(ts) {
@@ -68,19 +71,6 @@ function getNearestHazardPoint(hazardData, position, manualLocation) {
   return null;
 }
 
-function formatWeatherSummary(point) {
-  if (!point || !point.triggeringValues) return "data unavailable";
-  const { effectiveGust, effectivePrecip } = point.triggeringValues;
-  const parts = [];
-  if (typeof effectiveGust === "number" && Number.isFinite(effectiveGust)) {
-    parts.push(`${Math.round(effectiveGust)} km/h`);
-  }
-  if (typeof effectivePrecip === "number" && Number.isFinite(effectivePrecip)) {
-    parts.push(`${effectivePrecip} mm`);
-  }
-  return parts.length > 0 ? parts.join(" · ") : "data unavailable";
-}
-
 export default function MapPage({
   position,
   manualLocation,
@@ -91,6 +81,10 @@ export default function MapPage({
   const mapContainerRef = useRef(null);
   const mapCtrlRef = useRef(null);
   const toastTimerRef = useRef(null);
+
+  const [livePosition, setLivePosition] = useState(position);
+  const [isTrackingLive, setIsTrackingLive] = useState(false);
+  const [liveLocationError, setLiveLocationError] = useState(locationNotice);
 
   const [isOnline, setIsOnline] = useState(true);
   const [sheltersCachedAt, setSheltersCachedAt] = useState(null);
@@ -109,14 +103,51 @@ export default function MapPage({
   });
   const [showAlerts, setShowAlerts] = useState(false);
   const [toast, setToast] = useState(null);
-  const [sosFeedback, setSosFeedback] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTool, setActiveTool] = useState(null);
   const [showPopup, setShowPopup] = useState(true);
   const [routeInfo, setRouteInfo] = useState(null);
+  const [apBoundary, setApBoundary] = useState(null);
 
   const shelterBundle = useMemo(() => loadShelters(), []);
+
+  // Sync prop updates from explicit location retry
+  useEffect(() => {
+    if (position) {
+      setLivePosition(position);
+      setLiveLocationError(null);
+    }
+  }, [position]);
+
+  useEffect(() => {
+    setLiveLocationError(locationNotice);
+  }, [locationNotice]);
+
+  // Continuously watch real-time GPS location as the user moves (no manual input needed).
+  useEffect(() => {
+    if (!position && locationNotice?.code === "PERMISSION_DENIED") {
+      setIsTrackingLive(false);
+      return undefined;
+    }
+
+    const stopWatch = watchUserLocation({
+      onUpdate: (coords) => {
+        setLivePosition(coords);
+        setIsTrackingLive(true);
+        setLiveLocationError(null);
+      },
+      onError: (err) => {
+        setIsTrackingLive(false);
+        setLiveLocationError({ code: err.errorCode, message: err.message });
+      },
+    });
+
+    return () => {
+      stopWatch();
+      setIsTrackingLive(false);
+    };
+  }, [position, locationNotice?.code]);
 
   // Persist shelters snapshot locally for offline access.
   useEffect(() => {
@@ -270,6 +301,30 @@ export default function MapPage({
     return () => clearInterval(timer);
   }, [loadZones, loadAlerts, isOnline]);
 
+  // Fetch live Andhra Pradesh state border GeoJSON (OpenStreetMap Nominatim via backend proxy)
+  // and cache locally so it remains visible offline.
+  useEffect(() => {
+    let active = true;
+    fetchApBoundary()
+      .then((res) => {
+        if (!active || !res?.feature) return;
+        setApBoundary(res.feature);
+        cacheApBoundary(res.feature, res.fetchedAt).catch(() => {});
+      })
+      .catch(() => {
+        loadCachedApBoundary()
+          .then((cached) => {
+            if (active && cached?.feature) {
+              setApBoundary(cached.feature);
+            }
+          })
+          .catch(() => {});
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (!mapContainerRef.current || mapCtrlRef.current) return;
     const ctrl = createShelterMap(mapContainerRef.current);
@@ -296,47 +351,56 @@ export default function MapPage({
   }, [shelterBundle.shelters, searchQuery]);
 
   const nearestResult = useMemo(() => {
-    if (!position) {
+    if (!livePosition) {
       return {
         shelters: filteredShelters.slice(0, 5),
         excludedRedZoneCount: 0,
       };
     }
     return findNearestSafeShelters({
-      userLocation: position,
+      userLocation: livePosition,
       shelters: filteredShelters,
       redZoneFeatures,
       limit: 5,
     });
-  }, [position, filteredShelters, redZoneFeatures]);
+  }, [livePosition, filteredShelters, redZoneFeatures]);
 
+  // Update state border, hazard overlays & shelter markers cleanly
   useEffect(() => {
     const ctrl = mapCtrlRef.current;
     if (!ctrl) return;
+    ctrl.setStateBoundary(apBoundary);
     ctrl.setHazardZones(hazardState.data);
     ctrl.setShelters(filteredShelters);
-    if (position) {
-      ctrl.setUserLocation(position);
-    } else {
-      ctrl.fitToContent();
-      const boundsValid =
-        (Array.isArray(hazardState.data?.zones?.gridCells?.features) &&
-          hazardState.data.zones.gridCells.features.length > 0) ||
-        (Array.isArray(hazardState.data?.zones?.districts?.features) &&
-          hazardState.data.zones.districts.features.length > 0) ||
-        filteredShelters.length > 0;
-      if (!boundsValid) {
-        ctrl.map.setView([0, 0], 2);
-      }
+  }, [apBoundary, hazardState.data, filteredShelters]);
+
+  // Update moving live GPS marker without destroying layers or hijacking user zoom
+  useEffect(() => {
+    const ctrl = mapCtrlRef.current;
+    if (!ctrl) return;
+    if (livePosition) {
+      ctrl.setUserLocation(livePosition);
+      return;
     }
-  }, [hazardState.data, filteredShelters, position]);
+    ctrl.fitToContent();
+    const boundsValid =
+      Boolean(apBoundary) ||
+      (Array.isArray(hazardState.data?.zones?.gridCells?.features) &&
+        hazardState.data.zones.gridCells.features.length > 0) ||
+      (Array.isArray(hazardState.data?.zones?.districts?.features) &&
+        hazardState.data.zones.districts.features.length > 0) ||
+      filteredShelters.length > 0;
+    if (!boundsValid) {
+      ctrl.map.setView([0, 0], 2);
+    }
+  }, [livePosition, apBoundary, hazardState.data, filteredShelters]);
 
   async function handleSelectShelter(shelter) {
     setShowPopup(true);
     setShowAlerts(false);
-    if (!position || !mapCtrlRef.current) return;
+    if (!livePosition || !mapCtrlRef.current) return;
     const route = await calculateShortestRoute({
-      userLocation: position,
+      userLocation: livePosition,
       shelter,
       redZoneFeatures,
       isOnline,
@@ -346,111 +410,58 @@ export default function MapPage({
     mapCtrlRef.current.setRoute(route);
   }
 
-  async function handleSosClick() {
-    setActiveTool("broadcast");
-    setShowAlerts(false);
-
-    if (!position) {
-      setSosFeedback({
-        type: "error",
-        text: "SOS requires real GPS coordinates. Enable location access first.",
-      });
-      return;
-    }
-
-    if (!isOnline) {
-      setSosFeedback({
-        type: "error",
-        text: "Device is offline; SOS coordinates could not be sent. Showing approximate route to nearest shelter.",
-      });
-    } else {
-      setSosFeedback({ type: "info", text: "Sending SOS coordinates..." });
-      try {
-        const res = await sendSosAlert({
-          latitude: position.latitude,
-          longitude: position.longitude,
-          accuracy: position.accuracy ?? null,
-          district: manualLocation?.district ?? null,
-        });
-        setSosFeedback({
-          type: "info",
-          text: `SOS received at ${formatTimestamp(res.receivedAt)} (${position.latitude.toFixed(4)}, ${position.longitude.toFixed(4)}).`,
-        });
-      } catch (err) {
-        setSosFeedback({
-          type: "error",
-          text: err instanceof Error ? err.message : "Unable to send SOS.",
-        });
-      }
-    }
-
-    const { shelters: safeCandidates } = findNearestSafeShelters({
-      userLocation: position,
-      shelters: shelterBundle.shelters,
-      redZoneFeatures,
-      limit: 1,
-    });
-    if (safeCandidates.length > 0 && mapCtrlRef.current) {
-      const route = await calculateShortestRoute({
-        userLocation: position,
-        shelter: safeCandidates[0],
-        redZoneFeatures,
-        isOnline,
-        orsApiKey: import.meta.env.VITE_ORS_API_KEY || null,
-      });
-      setRouteInfo(route);
-      mapCtrlRef.current.setRoute(route);
-    }
-    setShowPopup(true);
-  }
-
-  function handleBellClick() {
-    notifier.requestPermission();
-    setShowAlerts((v) => !v);
-    if (isOnline) {
-      loadAlerts();
-    }
-  }
-
   function handleToolToggle(key) {
     const next = activeTool === key ? null : key;
     setActiveTool(next);
     if (key === "location") {
-      if (position && mapCtrlRef.current) {
-        mapCtrlRef.current.setUserLocation(position);
+      if (livePosition && mapCtrlRef.current) {
+        mapCtrlRef.current.setUserLocation(livePosition, { pan: true });
+        setShowPopup(true);
       } else {
-        onChangeLocation();
+        onChangeLocation?.();
       }
     }
   }
 
   const nearestPoint = useMemo(
-    () => getNearestHazardPoint(hazardState.data, position, manualLocation),
-    [hazardState.data, position, manualLocation]
+    () => getNearestHazardPoint(hazardState.data, livePosition, manualLocation),
+    [hazardState.data, livePosition, manualLocation]
   );
-
-  const locationName = position
-    ? `${position.latitude.toFixed(2)}, ${position.longitude.toFixed(2)}`
-    : manualLocation
-      ? manualLocation.district
-      : "Location unset";
 
   const zoneStatus =
     hazardState.data?.status === "ok" && nearestPoint?.zone
       ? nearestPoint.zone
       : "UNAVAILABLE";
 
-  const weatherText =
-    hazardState.data?.status === "ok"
-      ? formatWeatherSummary(nearestPoint)
+  const areaLabel = nearestPoint?.district || manualLocation?.district || "Local Area";
+  const zoneDescription =
+    hazardState.data?.status === "ok" && nearestPoint
+      ? `${nearestPoint.district || "Coastal AP"} — ${nearestPoint.zone}${nearestPoint.hazard && nearestPoint.hazard !== "none" ? ` (${nearestPoint.hazard})` : ""}`
       : "data unavailable";
+
+  const statusMessage = useMemo(() => {
+    if (hazardState.data?.status !== "ok" || !nearestPoint) {
+      const last = formatTimestamp(
+        hazardState.cachedAt ?? hazardState.data?.lastFetchedAt
+      );
+      return `Live weather & hazard telemetry unavailable (last fetched: ${last}).`;
+    }
+    const gust = nearestPoint.triggeringValues?.effectiveGust;
+    const gustText =
+      typeof gust === "number" && Number.isFinite(gust)
+        ? ` (${gust} km/h)`
+        : "";
+    const action = nearestPoint.recommendedAction || "Monitoring live telemetry.";
+    return `Current: ${nearestPoint.zone}${gustText} · ${action}`;
+  }, [hazardState.data, hazardState.cachedAt, nearestPoint]);
 
   const telemetryUnavailable =
     !hazardState.loading &&
     (Boolean(hazardState.error) || hazardState.data?.status === "unavailable");
 
   const hasRenderableCenter =
-    Boolean(position) ||
+    Boolean(livePosition) ||
+    Boolean(apBoundary) ||
     filteredShelters.length > 0 ||
     (Array.isArray(hazardState.data?.zones?.gridCells?.features) &&
       hazardState.data.zones.gridCells.features.length > 0) ||
@@ -459,25 +470,7 @@ export default function MapPage({
 
   return (
     <main className="map-screen">
-      <TopBar
-        locationName={locationName}
-        weatherText={weatherText}
-        zoneStatus={zoneStatus}
-        hasAlerts={
-          alertsState.alerts.length > 0 ||
-          zoneStatus === "RED" ||
-          zoneStatus === "ORANGE"
-        }
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onLocationClick={onChangeLocation}
-        onSosClick={handleSosClick}
-        onBellClick={handleBellClick}
-        onAlertClick={() => {
-          setShowAlerts(false);
-          setShowPopup((v) => !v);
-        }}
-      />
+      <TopBar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
 
       <div className="map-banners">
         {!isOnline && (
@@ -491,27 +484,9 @@ export default function MapPage({
           </div>
         )}
 
-        {sosFeedback && (
-          <div
-            className={`alert-box ${sosFeedback.type === "error" ? "alert-error" : "alert-warning"}`}
-            role="alert"
-          >
-            {sosFeedback.text}
-          </div>
-        )}
-
-        {!position && locationNotice && (
+        {!livePosition && liveLocationError && (
           <div className="alert-box alert-warning" role="status">
-            <strong>Reduced functionality:</strong> {locationNotice.message}
-          </div>
-        )}
-
-        {!position && manualLocation && (
-          <div className="alert-box alert-warning" role="status">
-            <strong>Reduced functionality:</strong> Showing manual region (
-            {manualLocation.district}
-            {manualLocation.mandal ? ` / ${manualLocation.mandal}` : ""}). Exact
-            GPS distance and street-level routing are unavailable.
+            <strong>Reduced functionality:</strong> {liveLocationError.message}
           </div>
         )}
 
@@ -551,8 +526,8 @@ export default function MapPage({
               <strong>Map coordinates unavailable</strong>
               <p style={{ margin: "8px 0 0" }}>
                 Official district geometry and shelters are not populated yet,
-                and GPS location is off. Enable location access to center the
-                map on your position.
+                and GPS location is off. Tap the location button to enable live
+                GPS tracking.
               </p>
             </div>
           </div>
@@ -569,13 +544,14 @@ export default function MapPage({
 
         {showPopup && (
           <PopupCard
-            title={
-              manualLocation
-                ? `${manualLocation.district} shelters`
-                : "Nearest shelters"
-            }
-            latitude={position?.latitude ?? null}
-            longitude={position?.longitude ?? null}
+            title="You are here"
+            areaLabel={areaLabel}
+            latitude={livePosition?.latitude ?? null}
+            longitude={livePosition?.longitude ?? null}
+            zoneStatus={zoneStatus}
+            zoneDescription={zoneDescription}
+            statusMessage={statusMessage}
+            isLiveTracking={isTrackingLive}
             shelters={nearestResult.shelters}
             emptyMessage="No official shelter records loaded yet (ap_shelters.json is empty)."
             onSelectShelter={handleSelectShelter}

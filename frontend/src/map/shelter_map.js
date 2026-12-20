@@ -28,6 +28,14 @@ export const DISTRICT_BOUNDARY_STYLE = Object.freeze({
   dashArray: "6 4",
 });
 
+export const AP_STATE_BORDER_STYLE = Object.freeze({
+  color: "#2563EB",
+  weight: 2.5,
+  opacity: 0.9,
+  fill: false,
+  interactive: false,
+});
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -128,46 +136,87 @@ export function createShelterMap(container, options = {}) {
     maxZoom: 18,
   }).addTo(map);
 
+  const stateBorderLayer = L.layerGroup().addTo(map);
   const zonesLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
   const sheltersLayer = L.layerGroup().addTo(map);
   const userLayer = L.layerGroup().addTo(map);
 
-  function setUserLocation(position) {
-    userLayer.clearLayers();
+  function setStateBoundary(featureOrGeoJson) {
+    stateBorderLayer.clearLayers();
+    if (!featureOrGeoJson) return;
+    const geometry = featureOrGeoJson.geometry || featureOrGeoJson;
+    if (!geometry || (geometry.type !== "Polygon" && geometry.type !== "MultiPolygon")) {
+      return;
+    }
+    const feature =
+      featureOrGeoJson.type === "Feature"
+        ? featureOrGeoJson
+        : { type: "Feature", properties: {}, geometry };
+    L.geoJSON(feature, {
+      style: () => AP_STATE_BORDER_STYLE,
+      interactive: false,
+    }).addTo(stateBorderLayer);
+  }
+
+  let userDotMarker = null;
+  let userAccuracyCircle = null;
+  let hasCenteredOnUser = false;
+
+  function setUserLocation(position, { pan = false } = {}) {
     if (
       !position ||
       typeof position.latitude !== "number" ||
       typeof position.longitude !== "number"
     ) {
+      userLayer.clearLayers();
+      userDotMarker = null;
+      userAccuracyCircle = null;
+      hasCenteredOnUser = false;
       return;
     }
 
     const latLng = [position.latitude, position.longitude];
-    if (typeof position.accuracy === "number" && Number.isFinite(position.accuracy)) {
-      L.circle(latLng, {
-        radius: position.accuracy,
-        color: "#16a34a",
-        fillColor: "#16a34a",
-        fillOpacity: 0.12,
-        weight: 1,
-      }).addTo(userLayer);
+    const hasAccuracy =
+      typeof position.accuracy === "number" && Number.isFinite(position.accuracy);
+
+    if (hasAccuracy) {
+      if (userAccuracyCircle) {
+        userAccuracyCircle.setLatLng(latLng);
+        userAccuracyCircle.setRadius(position.accuracy);
+      } else {
+        userAccuracyCircle = L.circle(latLng, {
+          radius: position.accuracy,
+          color: "#16a34a",
+          fillColor: "#16a34a",
+          fillOpacity: 0.12,
+          weight: 1,
+        }).addTo(userLayer);
+      }
     }
 
-    // Green dot with white ring as required.
-    L.circleMarker(latLng, {
-      radius: 8,
-      color: "#ffffff",
-      weight: 3,
-      fillColor: "#16a34a",
-      fillOpacity: 1,
-    })
-      .bindPopup(
-        `<strong>Your Location</strong><br/>${position.latitude.toFixed(5)}, ${position.longitude.toFixed(5)}`
-      )
-      .addTo(userLayer);
+    const popupHtml = `<strong>You are here</strong><br/>${position.latitude.toFixed(5)}, ${position.longitude.toFixed(5)}`;
+    if (userDotMarker) {
+      // Smoothly move existing marker in place as live GPS updates arrive.
+      userDotMarker.setLatLng(latLng);
+      userDotMarker.setPopupContent(popupHtml);
+    } else {
+      // Green dot with white ring for live user location.
+      userDotMarker = L.circleMarker(latLng, {
+        radius: 8,
+        color: "#ffffff",
+        weight: 3,
+        fillColor: "#16a34a",
+        fillOpacity: 1,
+      })
+        .bindPopup(popupHtml)
+        .addTo(userLayer);
+    }
 
-    map.setView(latLng, 12);
+    if (pan || !hasCenteredOnUser) {
+      map.setView(latLng, Math.max(map.getZoom() || 0, 13));
+      hasCenteredOnUser = true;
+    }
   }
 
   function setHazardZones(hazardData) {
@@ -268,7 +317,7 @@ export function createShelterMap(container, options = {}) {
   }
 
   function fitToContent() {
-    const group = L.featureGroup([zonesLayer, sheltersLayer, userLayer, routeLayer]);
+    const group = L.featureGroup([stateBorderLayer, zonesLayer, sheltersLayer, userLayer, routeLayer]);
     const bounds = group.getBounds();
     if (bounds.isValid()) {
       map.fitBounds(bounds, { padding: [24, 24] });
@@ -281,6 +330,7 @@ export function createShelterMap(container, options = {}) {
 
   return {
     map,
+    setStateBoundary,
     setUserLocation,
     setHazardZones,
     setShelters,

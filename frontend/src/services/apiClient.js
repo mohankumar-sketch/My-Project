@@ -75,6 +75,14 @@ export async function fetchHazardZones() {
   throw new Error(`Hazard telemetry unavailable (HTTP ${res.status}).`);
 }
 
+export async function fetchApBoundary() {
+  const res = await requestJson("/api/hazard/ap-boundary", { method: "GET" });
+  if (res.ok && res.data?.feature?.geometry) {
+    return res.data;
+  }
+  throw new Error(res.data?.error || `AP boundary unavailable (HTTP ${res.status}).`);
+}
+
 export async function fetchRegions() {
   const res = await requestJson("/api/shelters/regions", { method: "GET" });
   if (!res.ok) {

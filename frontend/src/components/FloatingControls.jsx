@@ -1,9 +1,7 @@
-import { LocateFixed, Megaphone, Drone } from "lucide-react";
+import { LocateFixed } from "lucide-react";
 
 const BUTTONS = [
   { key: "location", label: "My location", Icon: LocateFixed },
-  { key: "broadcast", label: "Alerts broadcast", Icon: Megaphone },
-  { key: "drone", label: "Drone reconnaissance", Icon: Drone },
 ];
 
 export default function FloatingControls({ activeKey = null, onToggle }) {
