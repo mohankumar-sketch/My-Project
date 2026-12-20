@@ -29,14 +29,42 @@ import { createAuthRouter } from "./routes/auth.js";
 import { createSheltersRouter } from "./routes/shelters.js";
 import { createAlertsRouter } from "./routes/alerts.js";
 
-export function createApp() {
+export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
   const app = express();
   const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
+  let initPromise = null;
 
   app.use(
     cors(allowedOrigin ? { origin: allowedOrigin } : undefined)
   );
   app.use(express.json());
+
+  if (lazyInit) {
+    app.use(async (_req, _res, next) => {
+      if (!initPromise) {
+        initPromise = initializeTelemetry({
+          startTelemetryScheduler: false,
+        }).then(async () => {
+          const cachedCensus = getCachedSource(sourceRegistry.apCensus.id);
+          const districtNames = getDistrictNames(cachedCensus.value);
+          await Promise.allSettled([
+            fetchCoastalWeather({ censusData: cachedCensus.value })
+              .then((data) => recordSourceSuccess(sourceRegistry.openMeteo.id, data))
+              .catch((err) => recordSourceFailure(sourceRegistry.openMeteo.id, err)),
+            fetchCapAlerts({ districtNames })
+              .then((res) =>
+                recordSourceSuccess(sourceRegistry.imdCapAlerts.id, res.value, {
+                  etag: res.etag,
+                })
+              )
+              .catch((err) => recordSourceFailure(sourceRegistry.imdCapAlerts.id, err)),
+          ]);
+        });
+      }
+      await initPromise;
+      next();
+    });
+  }
 
   app.get("/api/telemetry/status", (_req, res) => {
     res.json(getTelemetryStatus());
@@ -129,6 +157,9 @@ export async function startServer({
 
   return { app, server };
 }
+
+const app = createApp();
+export default app;
 
 const isMainModule =
   Boolean(process.argv[1]) &&
