@@ -1,0 +1,100 @@
+/* ALERTX Official Design System Tokens (exact specification) */
+
+:root {
+  /* Map & Terrain */
+  --color-land: #f2efe9;
+  --color-water: #aad3df;
+  --color-forest: #add19e;
+
+  /* Surfaces & Borders */
+  --color-surface: rgba(255, 255, 255, 0.92);
+  --color-surface-solid: #ffffff;
+  --color-surface-alt: #f3f4f6;
+  --color-border: #e5e7eb;
+
+  /* Brand, Link & Status Semantics */
+  --color-link: #2563eb;
+  --color-link-hover: #1d4ed8;
+  --color-safe: #16a34a;
+  --color-safe-bg: #dcfce7;
+  --color-sos: #dc2626;
+  --color-sos-bg: #fee2e2;
+  --color-sos-border: #f87171;
+  --color-warning: #f59e0b;
+  --color-warning-bg: #fef3c7;
+  --color-shield: #64748b;
+
+  /* Text Hierarchy */
+  --color-text: #111827;
+  --color-text-secondary: #374151;
+  --color-text-muted: #6b7280;
+
+  /* Legacy alias mappings used by auth/location forms */
+  --color-bg: var(--color-land);
+  --color-brand: var(--color-link);
+  --color-brand-hover: var(--color-link-hover);
+  --color-brand-contrast: #ffffff;
+  --color-zone-red: var(--color-sos);
+  --color-zone-red-bg: var(--color-sos-bg);
+  --color-zone-orange: #ea580c;
+  --color-zone-orange-bg: #fff7ed;
+  --color-zone-green: var(--color-safe);
+  --color-zone-green-bg: var(--color-safe-bg);
+  --color-unavailable: var(--color-text-muted);
+  --color-unavailable-bg: #f3f4f6;
+
+  /* Overlays */
+  --overlay-safe-fill: rgba(34, 197, 94, 0.15);
+  --overlay-coastal-fill: rgba(16, 185, 129, 0.35);
+  --overlay-boundary-blue: #2563eb;
+
+  /* Gradients */
+  --gradient-popup: linear-gradient(180deg, #ffffff 0%, #ecfdf5 100%);
+  --gradient-legend: linear-gradient(
+    90deg,
+    #22c55e 0%,
+    #eab308 35%,
+    #f97316 70%,
+    #ef4444 100%
+  );
+
+  /* Typography */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: Georgia, "Times New Roman", Times, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 15px;
+
+  --weight-medium: 500;
+  --weight-bold: 700;
+
+  /* Spacing Grid (8 / 12 / 16 / 24) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-control: 10px;
+  --radius-search: 12px;
+  --radius-search-lg: 14px;
+  --radius-popup: 20px;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-popup: 0 8px 30px rgba(0, 0, 0, 0.15);
+  --shadow-bar: 0 2px 12px rgba(17, 24, 39, 0.08);
+  --shadow-floating: 0 4px 12px rgba(17, 24, 39, 0.12);
+
+  /* Control Sizes */
+  --size-control: 40px;
+  --touch-min: 44px;
+  --icon-stroke: 1.75;
+}

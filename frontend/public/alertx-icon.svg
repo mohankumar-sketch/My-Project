@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ALERTX">
+  <rect width="512" height="512" rx="108" fill="#F2EFE9"/>
+  <path d="M256 76L408 140v116c0 96-64 152-152 180C168 408 104 352 104 256V140L256 76z" fill="#2563EB"/>
+  <path d="M256 156l64 156h-34l-14-36h-32l-14 36h-34l64-156zm-6 88h12l-6-18-6 18z" fill="#FFFFFF"/>
+</svg>

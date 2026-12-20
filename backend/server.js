@@ -1,0 +1,142 @@
+// ALERTX backend entry point.
+// Loads and validates AP census data on boot, starts live telemetry scheduling,
+// and exposes telemetry status health endpoint.
+
+import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import cors from "cors";
+import {
+  sourceRegistry,
+  recordSourceSuccess,
+  recordSourceFailure,
+  getCachedSource,
+  getTelemetryStatus,
+  startScheduler,
+  stopScheduler,
+} from "./config/source-registry.js";
+import {
+  DEFAULT_CENSUS_PATH,
+  loadCensus,
+  getDistrictNames,
+} from "./services/censusService.js";
+import { fetchCoastalWeather } from "./services/weatherService.js";
+import { fetchCapAlerts } from "./services/capService.js";
+import { createHazardRouter } from "./routes/hazard.js";
+import { createRelocationRouter } from "./routes/relocation.js";
+import { createAuthRouter } from "./routes/auth.js";
+import { createSheltersRouter } from "./routes/shelters.js";
+import { createAlertsRouter } from "./routes/alerts.js";
+
+export function createApp() {
+  const app = express();
+  const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
+
+  app.use(
+    cors(allowedOrigin ? { origin: allowedOrigin } : undefined)
+  );
+  app.use(express.json());
+
+  app.get("/api/telemetry/status", (_req, res) => {
+    res.json(getTelemetryStatus());
+  });
+
+  app.use("/api/auth", createAuthRouter());
+  app.use("/api/hazard", createHazardRouter());
+  app.use("/api/relocation", createRelocationRouter());
+  app.use("/api/shelters", createSheltersRouter());
+  app.use("/api/alerts", createAlertsRouter());
+
+  return app;
+}
+
+export async function initializeTelemetry({
+  censusPath = DEFAULT_CENSUS_PATH,
+  logger = console,
+  retryOptions,
+  startTelemetryScheduler = true,
+  fetchImpl,
+} = {}) {
+  // 1. Load and validate static AP district census on boot.
+  let censusData = null;
+  try {
+    censusData = await loadCensus(censusPath);
+    recordSourceSuccess(sourceRegistry.apCensus.id, censusData);
+    logger.info?.(
+      `[census] loaded and validated ${censusData.districts.length} district(s) from ${censusPath}`
+    );
+    if (censusData.districts.length === 0) {
+      logger.warn?.(
+        "[census] ap_districts_census.json contains 0 districts; Open-Meteo grid derivation will report unavailable until geometry is populated"
+      );
+    }
+  } catch (err) {
+    recordSourceFailure(sourceRegistry.apCensus.id, err);
+    logger.error?.(`[census] failed to load or validate: ${err.message}`);
+  }
+
+  // 2. Start scheduled live telemetry fetchers.
+  if (startTelemetryScheduler) {
+    void startScheduler({
+      logger,
+      retryOptions,
+      fetchers: {
+        [sourceRegistry.openMeteo.id]: async () => {
+          const cachedCensus = getCachedSource(sourceRegistry.apCensus.id);
+          return fetchCoastalWeather({
+            censusData: cachedCensus.value,
+            fetchImpl,
+          });
+        },
+        [sourceRegistry.imdCapAlerts.id]: async ({ etag }) => {
+          const cachedCensus = getCachedSource(sourceRegistry.apCensus.id);
+          const districtNames = getDistrictNames(cachedCensus.value);
+          return fetchCapAlerts({
+            etag,
+            districtNames,
+            fetchImpl,
+          });
+        },
+      },
+    });
+  }
+
+  return { censusData };
+}
+
+export async function startServer({
+  port = Number(process.env.PORT) || 3000,
+  censusPath = DEFAULT_CENSUS_PATH,
+  logger = console,
+} = {}) {
+  await initializeTelemetry({ censusPath, logger });
+
+  const app = createApp();
+  const server = app.listen(port, () => {
+    logger.info?.(`[alertx] backend listening on port ${port}`);
+  });
+
+  const shutdown = () => {
+    stopScheduler();
+    server.close(() => {
+      logger.info?.("[alertx] server closed");
+    });
+  };
+
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+
+  return { app, server };
+}
+
+const isMainModule =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  startServer().catch((err) => {
+    console.error("[alertx] fatal startup error:", err);
+    process.exitCode = 1;
+  });
+}
