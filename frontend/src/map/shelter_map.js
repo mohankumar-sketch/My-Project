@@ -8,7 +8,6 @@
 import L from "leaflet";
 import {
   TIER_STYLES,
-  MARKER_COLORS,
   composeHazardLayers,
 } from "./hazard_polygons.js";
 
@@ -136,7 +135,7 @@ export function createShelterMap(container, options = {}) {
     maxZoom: 18,
   }).addTo(map);
 
-  // Strict z-order layer stacks: green hull (bottom) < yellow < orange < red < border < route < shelters < markers < user
+  // Strict z-order layer stacks: green hull (bottom) < yellow < orange < red < border < route < shelters < user
   const greenHullLayer = L.layerGroup().addTo(map);
   const yellowLayer = L.layerGroup().addTo(map);
   const orangeLayer = L.layerGroup().addTo(map);
@@ -144,8 +143,6 @@ export function createShelterMap(container, options = {}) {
   const stateBorderLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
   const sheltersLayer = L.layerGroup().addTo(map);
-  const greenDotsLayer = L.layerGroup().addTo(map);
-  const dangerMarkersLayer = L.layerGroup().addTo(map);
   const userLayer = L.layerGroup().addTo(map);
 
   const zonesLayer = L.featureGroup([greenHullLayer, yellowLayer, orangeLayer, redLayer]);
@@ -244,8 +241,6 @@ export function createShelterMap(container, options = {}) {
     yellowLayer.clearLayers();
     orangeLayer.clearLayers();
     redLayer.clearLayers();
-    greenDotsLayer.clearLayers();
-    dangerMarkersLayer.clearLayers();
 
     const points = Array.isArray(hazardData?.points) ? hazardData.points : [];
     if (points.length === 0 || !boundaryFeature) {
@@ -295,34 +290,6 @@ export function createShelterMap(container, options = {}) {
     renderTier(composed.yellowFeatures, TIER_STYLES.YELLOW, yellowLayer);
     renderTier(composed.orangeFeatures, TIER_STYLES.ORANGE, orangeLayer);
     renderTier(composed.redFeatures, TIER_STYLES.RED, redLayer);
-
-    // 3. Minimal decluttered markers on top
-    for (const pt of composed.greenPoints) {
-      const tooltipText = `${pt.district || "Coastal AP"} · GREEN (Low Risk)`;
-      L.circleMarker([pt.latitude, pt.longitude], {
-        radius: 2, // 4px diameter
-        color: MARKER_COLORS.GREEN,
-        weight: 0,
-        fillColor: MARKER_COLORS.GREEN,
-        fillOpacity: 0.85,
-      })
-        .bindTooltip(escapeHtml(tooltipText), { direction: "top", offset: [0, -4] })
-        .addTo(greenDotsLayer);
-    }
-
-    for (const pt of composed.dangerCenters) {
-      const zone = String(pt.zone || "").toUpperCase();
-      const fill = MARKER_COLORS[zone] || "#ef4444";
-      L.circleMarker([pt.latitude, pt.longitude], {
-        radius: 5, // 10px diameter
-        color: "#ffffff",
-        weight: 2,
-        fillColor: fill,
-        fillOpacity: 1,
-      })
-        .bindPopup(buildDangerPopupHtml(pt))
-        .addTo(dangerMarkersLayer);
-    }
   }
 
   function setShelters(shelters = [], { onShelterClick } = {}) {

@@ -17,9 +17,9 @@ import turfBooleanIntersects from "@turf/boolean-intersects";
 export const TIER_STYLES = Object.freeze({
   RED: Object.freeze({
     fillColor: "#ef4444",
-    fillOpacity: 0.38,
+    fillOpacity: 0.22,
     color: "#ef4444",
-    opacity: 0.95,
+    opacity: 0.8,
     weight: 2.6,
     interactive: true,
     className: "hazard-polygon hazard-polygon--red",

@@ -304,7 +304,12 @@ body,
   filter: drop-shadow(0 0 4px rgba(220, 38, 38, 0.45));
 }
 
-.hazard-polygon--red:hover,
+.hazard-polygon--red:hover {
+  fill-opacity: 0.32;
+  stroke-width: 3px;
+  cursor: pointer;
+}
+
 .hazard-polygon--yellow:hover {
   fill-opacity: 0.48;
   stroke-width: 3px;

@@ -31,7 +31,8 @@ describe("hazard_polygons", () => {
 
   it("defines exact tiered semi-transparent styles", () => {
     expect(TIER_STYLES.RED.fillColor).toBe("#ef4444");
-    expect(TIER_STYLES.RED.fillOpacity).toBe(0.38);
+    expect(TIER_STYLES.RED.fillOpacity).toBe(0.22);
+    expect(TIER_STYLES.RED.opacity).toBe(0.8);
     expect(TIER_STYLES.RED.weight).toBe(2.6);
 
     expect(TIER_STYLES.ORANGE.fillColor).toBe("#f97316");
