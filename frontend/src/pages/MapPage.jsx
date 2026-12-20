@@ -3,7 +3,6 @@ import TopBar from "../components/TopBar.jsx";
 import PopupCard from "../components/PopupCard.jsx";
 import AlertsPanel from "../components/AlertsPanel.jsx";
 import FloatingControls from "../components/FloatingControls.jsx";
-import RiskLegend from "../components/RiskLegend.jsx";
 import { createShelterMap } from "../map/shelter_map.js";
 import { loadShelters } from "../utils/shelter_loader.js";
 import {
@@ -75,12 +74,14 @@ export default function MapPage({
   position,
   manualLocation,
   locationNotice = null,
+  onHomeClick,
   onChangeLocation,
   registerBackHandler,
 }) {
   const mapContainerRef = useRef(null);
   const mapCtrlRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const seenAlertKeysRef = useRef(new Set());
 
   const [livePosition, setLivePosition] = useState(position);
   const [isTrackingLive, setIsTrackingLive] = useState(false);
@@ -96,23 +97,24 @@ export default function MapPage({
     cachedAt: null,
   });
   const [alertsState, setAlertsState] = useState({
+    loading: true,
     status: "unavailable",
     alerts: [],
     lastFetchedAt: null,
     fromCache: false,
   });
+  const [unreadCount, setUnreadCount] = useState(0);
   const [showAlerts, setShowAlerts] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTool, setActiveTool] = useState(null);
   const [showPopup, setShowPopup] = useState(true);
   const [routeInfo, setRouteInfo] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
 
   const shelterBundle = useMemo(() => loadShelters(), []);
 
-  // Sync prop updates from explicit location retry
   useEffect(() => {
     if (position) {
       setLivePosition(position);
@@ -124,7 +126,7 @@ export default function MapPage({
     setLiveLocationError(locationNotice);
   }, [locationNotice]);
 
-  // Continuously watch real-time GPS location as the user moves (no manual input needed).
+  // Continuously watch real-time GPS location as the user moves.
   useEffect(() => {
     if (!position && locationNotice?.code === "PERMISSION_DENIED") {
       setIsTrackingLive(false);
@@ -168,7 +170,7 @@ export default function MapPage({
     };
   }, [shelterBundle]);
 
-  // Monitor network state (Capacitor Network on Android, navigator.onLine on web).
+  // Monitor network state.
   useEffect(() => {
     let active = true;
     getNetworkConnected().then((connected) => {
@@ -183,10 +185,14 @@ export default function MapPage({
     };
   }, []);
 
-  // Let Android hardware back button close open overlays before leaving the map screen.
+  // Android hardware back button closes overlays before leaving map screen.
   useEffect(() => {
     if (typeof registerBackHandler !== "function") return undefined;
     registerBackHandler(() => {
+      if (searchOpen) {
+        setSearchOpen(false);
+        return true;
+      }
       if (showAlerts) {
         setShowAlerts(false);
         return true;
@@ -198,7 +204,7 @@ export default function MapPage({
       return false;
     });
     return () => registerBackHandler(null);
-  }, [registerBackHandler, showAlerts, showPopup]);
+  }, [registerBackHandler, searchOpen, showAlerts, showPopup]);
 
   const notifier = useMemo(
     () =>
@@ -255,17 +261,30 @@ export default function MapPage({
   }, []);
 
   const loadAlerts = useCallback(async () => {
+    setAlertsState((prev) => ({ ...prev, loading: true }));
     try {
       const data = await fetchAlerts({
         district: manualLocation?.district || undefined,
       });
       const list = Array.isArray(data?.alerts) ? data.alerts : [];
       setAlertsState({
+        loading: false,
         status: data?.status || "unavailable",
         alerts: list,
         lastFetchedAt: data?.lastFetchedAt || null,
         fromCache: false,
       });
+      let newCount = 0;
+      for (const alert of list) {
+        const key = alert?.dedupeKey || alert?.id;
+        if (key && !seenAlertKeysRef.current.has(key)) {
+          seenAlertKeysRef.current.add(key);
+          newCount += 1;
+        }
+      }
+      if (newCount > 0) {
+        setUnreadCount((prev) => (showAlerts ? 0 : prev + newCount));
+      }
       if (list.length > 0) {
         notifier.notifyNewAlerts(list);
       }
@@ -274,6 +293,7 @@ export default function MapPage({
       const cached = await loadCachedAlerts();
       if (cached?.data) {
         setAlertsState({
+          loading: false,
           status: "unavailable",
           alerts: Array.isArray(cached.data.alerts) ? cached.data.alerts : [],
           lastFetchedAt: cached.fetchedAt ?? cached.data.lastFetchedAt ?? null,
@@ -281,6 +301,7 @@ export default function MapPage({
         });
       } else {
         setAlertsState({
+          loading: false,
           status: "unavailable",
           alerts: [],
           lastFetchedAt: null,
@@ -288,7 +309,7 @@ export default function MapPage({
         });
       }
     }
-  }, [manualLocation?.district, notifier]);
+  }, [manualLocation?.district, notifier, showAlerts]);
 
   useEffect(() => {
     loadZones();
@@ -301,8 +322,7 @@ export default function MapPage({
     return () => clearInterval(timer);
   }, [loadZones, loadAlerts, isOnline]);
 
-  // Fetch live Andhra Pradesh state border GeoJSON (OpenStreetMap Nominatim via backend proxy)
-  // and cache locally so it remains visible offline.
+  // Fetch live Andhra Pradesh state border GeoJSON and cache locally.
   useEffect(() => {
     let active = true;
     fetchApBoundary()
@@ -350,6 +370,40 @@ export default function MapPage({
     );
   }, [shelterBundle.shelters, searchQuery]);
 
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const results = [];
+
+    const districtFeatures = Array.isArray(hazardState.data?.zones?.districts?.features)
+      ? hazardState.data.zones.districts.features
+      : [];
+    for (const feature of districtFeatures) {
+      const name = feature?.properties?.district;
+      if (name && name.toLowerCase().includes(q)) {
+        results.push({
+          key: `district:${name}`,
+          type: "district",
+          title: name,
+          subtitle: `District · ${feature.properties.zone || "UNAVAILABLE"}`,
+          feature,
+        });
+      }
+    }
+
+    for (const shelter of filteredShelters.slice(0, 6)) {
+      results.push({
+        key: `shelter:${shelter.id ?? shelter.name}`,
+        type: "shelter",
+        title: shelter.name || "Unnamed shelter",
+        subtitle: [shelter.district, shelter.mandal].filter(Boolean).join(" / ") || "Shelter",
+        shelter,
+      });
+    }
+
+    return results.slice(0, 8);
+  }, [searchQuery, hazardState.data, filteredShelters]);
+
   const nearestResult = useMemo(() => {
     if (!livePosition) {
       return {
@@ -365,16 +419,14 @@ export default function MapPage({
     });
   }, [livePosition, filteredShelters, redZoneFeatures]);
 
-  // Update state border, hazard overlays & shelter markers cleanly
   useEffect(() => {
     const ctrl = mapCtrlRef.current;
     if (!ctrl) return;
     ctrl.setStateBoundary(apBoundary);
-    ctrl.setHazardZones(hazardState.data);
+    ctrl.setHazardZones(hazardState.data, { boundaryFeature: apBoundary });
     ctrl.setShelters(filteredShelters);
   }, [apBoundary, hazardState.data, filteredShelters]);
 
-  // Update moving live GPS marker without destroying layers or hijacking user zoom
   useEffect(() => {
     const ctrl = mapCtrlRef.current;
     if (!ctrl) return;
@@ -398,7 +450,11 @@ export default function MapPage({
   async function handleSelectShelter(shelter) {
     setShowPopup(true);
     setShowAlerts(false);
-    if (!livePosition || !mapCtrlRef.current) return;
+    if (!mapCtrlRef.current) return;
+    if (!livePosition) {
+      mapCtrlRef.current.map.setView([shelter.latitude, shelter.longitude], 14);
+      return;
+    }
     const route = await calculateShortestRoute({
       userLocation: livePosition,
       shelter,
@@ -410,15 +466,33 @@ export default function MapPage({
     mapCtrlRef.current.setRoute(route);
   }
 
-  function handleToolToggle(key) {
-    const next = activeTool === key ? null : key;
-    setActiveTool(next);
-    if (key === "location") {
-      if (livePosition && mapCtrlRef.current) {
-        mapCtrlRef.current.setUserLocation(livePosition, { pan: true });
-        setShowPopup(true);
-      } else {
-        onChangeLocation?.();
+  function handleSelectSearchResult(item) {
+    setSearchQuery("");
+    if (item.type === "district" && item.feature?.geometry) {
+      mapCtrlRef.current?.focusGeometry(item.feature.geometry);
+    } else if (item.type === "shelter" && item.shelter) {
+      handleSelectShelter(item.shelter);
+    }
+  }
+
+  function handleLocationButtonClick() {
+    if (livePosition && mapCtrlRef.current) {
+      mapCtrlRef.current.setUserLocation(livePosition, { pan: true });
+      setShowPopup(true);
+    } else {
+      onChangeLocation?.();
+    }
+  }
+
+  function handleBellClick() {
+    notifier.requestPermission();
+    const nextOpen = !showAlerts;
+    setShowAlerts(nextOpen);
+    setSearchOpen(false);
+    if (nextOpen) {
+      setUnreadCount(0);
+      if (isOnline) {
+        loadAlerts();
       }
     }
   }
@@ -469,49 +543,64 @@ export default function MapPage({
       hazardState.data.zones.districts.features.length > 0);
 
   return (
-    <main className="map-screen">
-      <TopBar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+    <main className="map-screen map-screen--fullbleed">
+      <div className="map-container map-container--fullbleed">
+        <div ref={mapContainerRef} className="map-canvas" />
 
-      <div className="map-banners">
-        {!isOnline && (
-          <div className="alert-box alert-warning" role="status">
-            <strong>Offline mode:</strong> Showing cached shelters
-            {sheltersCachedAt ? ` (cached ${formatTimestamp(sheltersCachedAt)})` : ""}
-            {hazardState.cachedAt
-              ? ` and last-known hazard data (fetched ${formatTimestamp(hazardState.cachedAt)})`
-              : " (no cached hazard data available)"}
-            .
-          </div>
-        )}
+        <TopBar
+          brand="ALERTX"
+          isHome={false}
+          searchOpen={searchOpen}
+          searchQuery={searchQuery}
+          searchResults={searchResults}
+          unreadCount={unreadCount}
+          alertsOpen={showAlerts}
+          onHomeClick={onHomeClick}
+          onSearchToggle={(open) => {
+            setSearchOpen(open);
+            if (open) setShowAlerts(false);
+          }}
+          onSearchChange={setSearchQuery}
+          onSelectResult={handleSelectSearchResult}
+          onBellClick={handleBellClick}
+        />
 
-        {!livePosition && liveLocationError && (
-          <div className="alert-box alert-warning" role="status">
-            <strong>Reduced functionality:</strong> {liveLocationError.message}
-          </div>
-        )}
+        <div className="map-floating-banners">
+          {!isOnline && (
+            <div className="alert-box alert-warning" role="status">
+              <strong>Offline mode:</strong> Showing cached shelters
+              {sheltersCachedAt ? ` (cached ${formatTimestamp(sheltersCachedAt)})` : ""}
+              {hazardState.cachedAt
+                ? ` and last-known hazard data (fetched ${formatTimestamp(hazardState.cachedAt)})`
+                : " (no cached hazard data available)"}
+              .
+            </div>
+          )}
 
-        {isOnline && telemetryUnavailable && (
-          <div className="alert-box alert-info" role="status">
-            <strong>Hazard telemetry: data unavailable.</strong> Last fetched:{" "}
-            {formatTimestamp(
-              hazardState.cachedAt ?? hazardState.data?.lastFetchedAt
-            )}
-            {hazardState.fromCache ? " (cached copy)" : ""}.
-            {hazardState.error ? ` (${hazardState.error})` : ""}
-          </div>
-        )}
+          {!livePosition && liveLocationError && (
+            <div className="alert-box alert-warning" role="status">
+              <strong>Reduced functionality:</strong> {liveLocationError.message}
+            </div>
+          )}
 
-        {routeInfo && (
-          <div className="alert-box alert-info" role="status">
-            <strong>{routeInfo.label}:</strong> {routeInfo.distanceKm} km
-            {routeInfo.etaMinutes !== null ? ` · ETA ${routeInfo.etaMinutes} min` : ""}
-            {routeInfo.warning ? ` — ${routeInfo.warning}` : ""}
-          </div>
-        )}
-      </div>
+          {isOnline && telemetryUnavailable && (
+            <div className="alert-box alert-info" role="status">
+              <strong>Hazard telemetry: data unavailable.</strong> Last fetched:{" "}
+              {formatTimestamp(
+                hazardState.cachedAt ?? hazardState.data?.lastFetchedAt
+              )}
+              {hazardState.fromCache ? " (cached copy)" : ""}.
+            </div>
+          )}
 
-      <div className="map-container">
-        <div ref={mapContainerRef} style={{ width: "100%", height: "100%" }} />
+          {routeInfo && (
+            <div className="alert-box alert-info" role="status">
+              <strong>{routeInfo.label}:</strong> {routeInfo.distanceKm} km
+              {routeInfo.etaMinutes !== null ? ` · ETA ${routeInfo.etaMinutes} min` : ""}
+              {routeInfo.warning ? ` — ${routeInfo.warning}` : ""}
+            </div>
+          )}
+        </div>
 
         {toast && (
           <div className="ds-toast" role="status">
@@ -537,6 +626,7 @@ export default function MapPage({
           <AlertsPanel
             alerts={alertsState.alerts}
             status={alertsState.status}
+            loading={alertsState.loading}
             lastFetchedAt={alertsState.lastFetchedAt}
             onClose={() => setShowAlerts(false)}
           />
@@ -559,8 +649,10 @@ export default function MapPage({
           />
         )}
 
-        <FloatingControls activeKey={activeTool} onToggle={handleToolToggle} />
-        <RiskLegend />
+        <FloatingControls
+          isLocationActive={Boolean(livePosition)}
+          onLocationClick={handleLocationButtonClick}
+        />
       </div>
     </main>
   );

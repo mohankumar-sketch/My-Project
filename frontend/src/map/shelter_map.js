@@ -6,13 +6,11 @@
 // - Route polyline (solid for road route, dashed for approximate straight-line fallback)
 
 import L from "leaflet";
-
-const ZONE_STYLES = {
-  RED: { color: "#DC2626", fillColor: "#EF4444", fillOpacity: 0.35, weight: 2 },
-  ORANGE: { color: "#EA580C", fillColor: "#F97316", fillOpacity: 0.3, weight: 2 },
-  GREEN: { color: "#16A34A", fillColor: "#22C55E", fillOpacity: 0.15, weight: 1.5 },
-  UNAVAILABLE: { color: "#6B7280", fillColor: "#9CA3AF", fillOpacity: 0.15, weight: 1 },
-};
+import {
+  TIER_STYLES,
+  MARKER_COLORS,
+  composeHazardLayers,
+} from "./hazard_polygons.js";
 
 export const COASTAL_OVERLAY_STYLE = Object.freeze({
   color: "#2563EB",
@@ -126,21 +124,31 @@ export function getShelterMarkerStyle(shelter) {
 
 export function createShelterMap(container, options = {}) {
   const map = L.map(container, {
-    zoomControl: true,
-    attributionControl: true,
+    zoomControl: false,
+    touchZoom: true,
+    doubleClickZoom: true,
+    scrollWheelZoom: true,
+    attributionControl: false,
     ...options.mapOptions,
   });
 
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap contributors",
     maxZoom: 18,
   }).addTo(map);
 
+  // Strict z-order layer stacks: green hull (bottom) < yellow < orange < red < border < route < shelters < markers < user
+  const greenHullLayer = L.layerGroup().addTo(map);
+  const yellowLayer = L.layerGroup().addTo(map);
+  const orangeLayer = L.layerGroup().addTo(map);
+  const redLayer = L.layerGroup().addTo(map);
   const stateBorderLayer = L.layerGroup().addTo(map);
-  const zonesLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
   const sheltersLayer = L.layerGroup().addTo(map);
+  const greenDotsLayer = L.layerGroup().addTo(map);
+  const dangerMarkersLayer = L.layerGroup().addTo(map);
   const userLayer = L.layerGroup().addTo(map);
+
+  const zonesLayer = L.featureGroup([greenHullLayer, yellowLayer, orangeLayer, redLayer]);
 
   function setStateBoundary(featureOrGeoJson) {
     stateBorderLayer.clearLayers();
@@ -219,50 +227,102 @@ export function createShelterMap(container, options = {}) {
     }
   }
 
-  function setHazardZones(hazardData) {
-    zonesLayer.clearLayers();
-    const districts = Array.isArray(hazardData?.zones?.districts?.features)
-      ? hazardData.zones.districts.features
-      : [];
-    const gridCells = Array.isArray(hazardData?.zones?.gridCells?.features)
-      ? hazardData.zones.gridCells.features
-      : [];
-    const features = [...districts, ...gridCells];
-    if (features.length === 0) return;
+  function buildDangerPopupHtml(p = {}) {
+    const lines = [
+      `<strong>${escapeHtml(p.district || "Hazard Zone")}</strong>`,
+      `Zone: ${escapeHtml(p.zone || "UNAVAILABLE")}`,
+      p.hazard ? `Hazard: ${escapeHtml(p.hazard)}` : null,
+      p.severity ? `Severity: ${escapeHtml(p.severity)}` : null,
+      p.recommendedAction ? `Action: ${escapeHtml(p.recommendedAction)}` : null,
+      p.dataTimestamp ? `Timestamp: ${escapeHtml(p.dataTimestamp)}` : null,
+    ].filter(Boolean);
+    return lines.join("<br/>");
+  }
 
-    L.geoJSON(
-      { type: "FeatureCollection", features },
-      {
-        style: (feature) => {
-          const base = ZONE_STYLES[feature?.properties?.zone] || ZONE_STYLES.UNAVAILABLE;
-          if (feature?.properties?.level === "district") {
-            return {
-              ...base,
-              color: DISTRICT_BOUNDARY_STYLE.color,
-              dashArray: DISTRICT_BOUNDARY_STYLE.dashArray,
-              weight: DISTRICT_BOUNDARY_STYLE.weight,
-            };
-          }
-          return base;
-        },
-        onEachFeature: (feature, layer) => {
-          const p = feature?.properties || {};
-          const lines = [
-            `<strong>${escapeHtml(p.district || "Hazard Zone")}</strong>`,
-            `Zone: ${escapeHtml(p.zone || "UNAVAILABLE")}`,
-            p.hazard ? `Hazard: ${escapeHtml(p.hazard)}` : null,
-            p.severity ? `Severity: ${escapeHtml(p.severity)}` : null,
-            p.recommendedAction
-              ? `Action: ${escapeHtml(p.recommendedAction)}`
-              : null,
-            p.dataTimestamp
-              ? `Timestamp: ${escapeHtml(p.dataTimestamp)}`
-              : null,
-          ].filter(Boolean);
-          layer.bindPopup(lines.join("<br/>"));
-        },
+  function setHazardZones(hazardData, { boundaryFeature = null } = {}) {
+    greenHullLayer.clearLayers();
+    yellowLayer.clearLayers();
+    orangeLayer.clearLayers();
+    redLayer.clearLayers();
+    greenDotsLayer.clearLayers();
+    dangerMarkersLayer.clearLayers();
+
+    const points = Array.isArray(hazardData?.points) ? hazardData.points : [];
+    if (points.length === 0 || !boundaryFeature) {
+      // Fail-closed: never draw unclipped polygons before authoritative state/land boundary loads.
+      return;
+    }
+
+    const composed = composeHazardLayers({
+      points,
+      boundaryFeature,
+      boundaryKey: "ap-state",
+    });
+
+    // 1. Merged GREEN safe-zone hull (bottom, non-interactive, dashed border)
+    if (composed.greenHull) {
+      const greenGeo = L.geoJSON(composed.greenHull, {
+        style: () => TIER_STYLES.GREEN,
+        interactive: false,
+      });
+      greenGeo.addTo(greenHullLayer);
+      if (typeof greenGeo.bringToBack === "function") {
+        greenGeo.bringToBack();
       }
-    ).addTo(zonesLayer);
+    }
+
+    // 2. Danger tiers carved hierarchically: YELLOW < ORANGE < RED
+    const renderTier = (features, style, targetLayer) => {
+      if (!Array.isArray(features) || features.length === 0) return;
+      const layer = L.geoJSON(
+        { type: "FeatureCollection", features },
+        {
+          style: () => style,
+          interactive: style.interactive,
+          onEachFeature: (feature, fLayer) => {
+            if (style.interactive) {
+              fLayer.bindPopup(buildDangerPopupHtml(feature?.properties));
+            }
+          },
+        }
+      );
+      layer.addTo(targetLayer);
+      if (typeof layer.bringToFront === "function") {
+        layer.bringToFront();
+      }
+    };
+
+    renderTier(composed.yellowFeatures, TIER_STYLES.YELLOW, yellowLayer);
+    renderTier(composed.orangeFeatures, TIER_STYLES.ORANGE, orangeLayer);
+    renderTier(composed.redFeatures, TIER_STYLES.RED, redLayer);
+
+    // 3. Minimal decluttered markers on top
+    for (const pt of composed.greenPoints) {
+      const tooltipText = `${pt.district || "Coastal AP"} · GREEN (Low Risk)`;
+      L.circleMarker([pt.latitude, pt.longitude], {
+        radius: 2, // 4px diameter
+        color: MARKER_COLORS.GREEN,
+        weight: 0,
+        fillColor: MARKER_COLORS.GREEN,
+        fillOpacity: 0.85,
+      })
+        .bindTooltip(escapeHtml(tooltipText), { direction: "top", offset: [0, -4] })
+        .addTo(greenDotsLayer);
+    }
+
+    for (const pt of composed.dangerCenters) {
+      const zone = String(pt.zone || "").toUpperCase();
+      const fill = MARKER_COLORS[zone] || "#ef4444";
+      L.circleMarker([pt.latitude, pt.longitude], {
+        radius: 5, // 10px diameter
+        color: "#ffffff",
+        weight: 2,
+        fillColor: fill,
+        fillOpacity: 1,
+      })
+        .bindPopup(buildDangerPopupHtml(pt))
+        .addTo(dangerMarkersLayer);
+    }
   }
 
   function setShelters(shelters = [], { onShelterClick } = {}) {
@@ -324,6 +384,17 @@ export function createShelterMap(container, options = {}) {
     }
   }
 
+  function focusGeometry(geometry) {
+    if (!geometry) return;
+    const tempLayer = L.geoJSON(
+      geometry.type === "Feature" ? geometry : { type: "Feature", properties: {}, geometry }
+    );
+    const bounds = tempLayer.getBounds();
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [36, 36] });
+    }
+  }
+
   function destroy() {
     map.remove();
   }
@@ -335,6 +406,7 @@ export function createShelterMap(container, options = {}) {
     setHazardZones,
     setShelters,
     setRoute,
+    focusGeometry,
     fitToContent,
     destroy,
   };

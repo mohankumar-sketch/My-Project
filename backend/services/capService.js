@@ -1,6 +1,10 @@
 // Common Alerting Protocol (CAP) live alert feed service backed by SACHET NDMA.
-// Parses RSS and CAP 1.2 XML and retains only Andhra Pradesh-relevant alerts.
-// Unknown fields remain null; never fabricates alert content or coordinates.
+// Supports:
+// 1. SACHET FetchAllAlertDetails JSON feed (live default)
+// 2. Direct CAP 1.2 <alert> XML
+// 3. Raw RSS / Atom XML feeds
+// 4. SACHET HTML-rendered RSS page (extracts FetchXMLFile links)
+// Retains only Andhra Pradesh-relevant alerts. Unknown fields remain null.
 
 import { XMLParser } from "fast-xml-parser";
 import { sourceRegistry } from "../config/source-registry.js";
@@ -132,13 +136,13 @@ export function normalizeCapAlert(alertNode, fallback = {}) {
     msgType: toNullableString(alertNode?.msgType),
     scope: toNullableString(alertNode?.scope),
     category: toNullableString(info?.category) ?? toNullableString(fallback.category),
-    event: toNullableString(info?.event),
+    event: toNullableString(info?.event) ?? toNullableString(fallback.event),
     urgency: toNullableString(info?.urgency),
-    severity: toNullableString(info?.severity),
-    certainty: toNullableString(info?.certainty),
-    effective: toNullableString(info?.effective),
-    onset: toNullableString(info?.onset),
-    expires: toNullableString(info?.expires),
+    severity: toNullableString(info?.severity) ?? toNullableString(fallback.severity),
+    certainty: toNullableString(info?.certainty) ?? toNullableString(fallback.certainty),
+    effective: toNullableString(info?.effective) ?? toNullableString(fallback.effective),
+    onset: toNullableString(info?.onset) ?? toNullableString(fallback.onset),
+    expires: toNullableString(info?.expires) ?? toNullableString(fallback.expires),
     headline:
       toNullableString(info?.headline) ?? toNullableString(fallback.title),
     description:
@@ -147,7 +151,7 @@ export function normalizeCapAlert(alertNode, fallback = {}) {
     instruction: toNullableString(info?.instruction),
     web: toNullableString(info?.web) ?? toNullableString(fallback.link),
     link: toNullableString(fallback.link) ?? toNullableString(info?.web),
-    areas,
+    areas: areas.length > 0 ? areas : toArray(fallback.areas),
     rawFormat: "cap",
   };
 }
@@ -188,14 +192,104 @@ function normalizeRssItem(item) {
   };
 }
 
+function normalizeSachetJsonEntry(entry, fetchXmlBaseUrl) {
+  const identifier = toNullableString(entry?.identifier);
+  const link =
+    identifier && fetchXmlBaseUrl
+      ? `${fetchXmlBaseUrl}?identifier=${encodeURIComponent(identifier)}`
+      : null;
+  const areaDesc = toNullableString(entry?.area_description);
+
+  return {
+    identifier,
+    sender: toNullableString(entry?.alert_source),
+    senderName: toNullableString(entry?.alert_source),
+    sent: toNullableString(entry?.effective_start_time),
+    status: null,
+    msgType: null,
+    scope: null,
+    category: toNullableString(entry?.disaster_type),
+    event: toNullableString(entry?.disaster_type),
+    urgency: null,
+    severity: toNullableString(entry?.severity),
+    certainty: toNullableString(entry?.severity_level),
+    effective: toNullableString(entry?.effective_start_time),
+    onset: toNullableString(entry?.effective_start_time),
+    expires: toNullableString(entry?.effective_end_time),
+    headline: toNullableString(entry?.warning_message),
+    description: toNullableString(entry?.warning_message),
+    instruction: null,
+    web: link,
+    link,
+    areas: areaDesc
+      ? [{ areaDesc, polygons: [], circles: [], geocodes: [] }]
+      : [],
+    rawFormat: "sachet-json",
+  };
+}
+
+function parseSachetHtmlFeed(htmlText) {
+  const alerts = [];
+  const blockRegex =
+    /<dd>\s*<a[^>]*href="([^"]*FetchXMLFile\?identifier=([^"&]+)[^"]*)"[^>]*>([\s\S]*?)<\/a>\s*<\/dd>(?:\s*<dt>[\s\S]*?<span[^>]*class="comments"[^>]*>([\s\S]*?)<\/span>[\s\S]*?<\/dt>)?/gi;
+
+  let match;
+  while ((match = blockRegex.exec(htmlText)) !== null) {
+    const link = toNullableString(match[1]);
+    const identifier = toNullableString(match[2]);
+    const title = toNullableString(match[3].replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
+    const pubDate = toNullableString(match[4]);
+    alerts.push(
+      normalizeRssItem({
+        guid: identifier,
+        title,
+        description: title,
+        pubDate,
+        link,
+      })
+    );
+  }
+
+  return { format: "sachet-html", totalFeedItems: alerts.length, alerts };
+}
+
 export function parseCapOrRssXml(xmlText) {
   if (typeof xmlText !== "string" || xmlText.trim() === "") {
-    throw new Error("Empty XML payload received from CAP feed");
+    throw new Error("Empty payload received from CAP feed");
+  }
+
+  const trimmed = xmlText.trim();
+
+  // Case 0a: SACHET FetchAllAlertDetails JSON feed
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    let json;
+    try {
+      json = JSON.parse(trimmed);
+    } catch (err) {
+      throw new Error(`Failed to parse SACHET JSON feed: ${err.message}`);
+    }
+    const list = Array.isArray(json)
+      ? json
+      : Array.isArray(json?.alerts)
+        ? json.alerts
+        : null;
+    if (!list) {
+      throw new Error("Unrecognized JSON schema in CAP alert feed");
+    }
+    const alerts = list.map((entry) =>
+      normalizeSachetJsonEntry(entry, sourceRegistry.imdCapAlerts.fetchXmlBaseUrl)
+    );
+    return { format: "sachet-json", totalFeedItems: alerts.length, alerts };
+  }
+
+  // Case 0b: SACHET HTML-rendered RSS page
+  if (/^\s*(?:<!doctype\s+html|<html)/i.test(trimmed) && trimmed.includes("FetchXMLFile")) {
+    return parseSachetHtmlFeed(trimmed);
   }
 
   let parsed;
   try {
-    parsed = xmlParser.parse(xmlText);
+    parsed = xmlParser.parse(trimmed);
   } catch (err) {
     throw new Error(`Failed to parse CAP XML: ${err.message}`);
   }
@@ -206,7 +300,7 @@ export function parseCapOrRssXml(xmlText) {
     return { format: "cap", totalFeedItems: alerts.length, alerts };
   }
 
-  // Case 2: RSS feed containing <item> entries (SACHET NDMA format)
+  // Case 2: RSS feed containing <item> entries
   if (parsed?.rss?.channel) {
     const items = toArray(parsed.rss.channel.item).map(normalizeRssItem);
     return { format: "rss", totalFeedItems: items.length, alerts: items };
@@ -242,7 +336,10 @@ async function fetchTextWithTimeout(
 ) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const headers = { Accept: "application/xml, text/xml, application/rss+xml" };
+  const headers = {
+    Accept: "application/json, application/xml, text/xml, application/rss+xml, text/html",
+    "User-Agent": "ALERTX-DisasterApp/1.0",
+  };
   if (etag) {
     headers["If-None-Match"] = etag;
   }
@@ -325,7 +422,7 @@ export async function fetchCapAlerts({
     };
   }
 
-  // Enrich AP-matched RSS/Atom items with full CAP XML when a detail URL is available.
+  // Enrich AP-matched items with full CAP 1.2 XML when a detail URL is available.
   const enriched = await Promise.all(
     apAlerts.map(async (item) => {
       const detailUrl = resolveDetailUrl(item, fetchXmlBaseUrl);
@@ -345,15 +442,22 @@ export async function fetchCapAlerts({
             senderName: detail.senderName ?? item.senderName,
             sent: detail.sent ?? item.sent,
             category: detail.category ?? item.category,
+            event: detail.event ?? item.event,
+            severity: detail.severity ?? item.severity,
+            certainty: detail.certainty ?? item.certainty,
+            effective: detail.effective ?? item.effective,
+            onset: detail.onset ?? item.onset,
+            expires: detail.expires ?? item.expires,
             headline: detail.headline ?? item.headline,
             description: detail.description ?? item.description,
             web: detail.web ?? item.link,
             link: item.link ?? detail.web,
+            areas: detail.areas.length > 0 ? detail.areas : item.areas,
           };
         }
         return item;
       } catch {
-        // Keep the verified RSS item with null detail fields rather than inventing or dropping it.
+        // Keep the verified feed item with null detail fields rather than inventing or dropping it.
         return item;
       }
     })

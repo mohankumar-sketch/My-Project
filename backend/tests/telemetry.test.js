@@ -342,6 +342,43 @@ describe("capService", () => {
     assert.equal(res.value.alerts[0].areas[0].areaDesc, "Visakhapatnam, Andhra Pradesh");
     assert.equal(res.value.alerts[0].areas[0].polygons.length, 1);
   });
+
+  it("parses SACHET FetchAllAlertDetails JSON and HTML-rendered RSS feeds", () => {
+    const jsonFeed = JSON.stringify([
+      {
+        identifier: 12345,
+        severity: "HIGH",
+        disaster_type: "Cyclone",
+        area_description: "Visakhapatnam, Andhra Pradesh",
+        effective_start_time: "Sun Dec 20 17:30:00 IST 2026",
+        effective_end_time: "Mon Dec 21 17:30:00 IST 2026",
+        warning_message: "Cyclone watch for Visakhapatnam coast",
+        alert_source: "IMD",
+      },
+      {
+        identifier: 67890,
+        severity: "LOW",
+        disaster_type: "Fog",
+        area_description: "Shimla, Himachal Pradesh",
+        warning_message: "Dense fog in Shimla",
+      },
+    ]);
+    const parsedJson = parseCapOrRssXml(jsonFeed);
+    assert.equal(parsedJson.format, "sachet-json");
+    assert.equal(parsedJson.totalFeedItems, 2);
+    assert.equal(isAndhraPradeshAlert(parsedJson.alerts[0]), true);
+    assert.equal(isAndhraPradeshAlert(parsedJson.alerts[1]), false);
+
+    const htmlFeed = `<html><body><dl>
+      <dd><a href="https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=AP999">Heavy rain in Andhra Pradesh</a></dd>
+      <dt><span class="comments">Sun, 20 Dec 2026 10:00:00 GMT</span></dt>
+    </dl></body></html>`;
+    const parsedHtml = parseCapOrRssXml(htmlFeed);
+    assert.equal(parsedHtml.format, "sachet-html");
+    assert.equal(parsedHtml.totalFeedItems, 1);
+    assert.equal(parsedHtml.alerts[0].identifier, "AP999");
+    assert.equal(isAndhraPradeshAlert(parsedHtml.alerts[0]), true);
+  });
 });
 
 describe("server telemetry status endpoint", () => {

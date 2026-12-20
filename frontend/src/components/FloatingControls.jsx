@@ -1,27 +1,29 @@
 import { LocateFixed } from "lucide-react";
+import RiskLegend from "./RiskLegend.jsx";
 
-const BUTTONS = [
-  { key: "location", label: "My location", Icon: LocateFixed },
-];
-
-export default function FloatingControls({ activeKey = null, onToggle }) {
+export default function FloatingControls({
+  isLocating = false,
+  isLocationActive = false,
+  onLocationClick,
+}) {
   return (
-    <div className="ds-floating-controls" role="toolbar" aria-label="Map tools">
-      {BUTTONS.map(({ key, label, Icon }) => {
-        const isActive = activeKey === key;
-        return (
-          <button
-            key={key}
-            type="button"
-            className={`ds-float-btn ${isActive ? "active" : ""}`}
-            aria-label={label}
-            aria-pressed={isActive}
-            onClick={() => onToggle?.(key)}
-          >
-            <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        );
-      })}
+    <div
+      className="ds-bottom-left-stack"
+      role="region"
+      aria-label="Location and risk legend"
+    >
+      <button
+        type="button"
+        className={`ds-float-btn ${isLocationActive ? "active" : ""}`}
+        aria-label="My location"
+        aria-pressed={isLocationActive}
+        disabled={isLocating}
+        onClick={onLocationClick}
+      >
+        <LocateFixed size={20} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+
+      <RiskLegend highLabel="High" lowLabel="Low" />
     </div>
   );
 }

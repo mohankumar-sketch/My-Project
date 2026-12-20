@@ -77,6 +77,7 @@ export default function App() {
           position={position}
           manualLocation={null}
           locationNotice={locationNotice}
+          onHomeClick={() => setScreen("welcome")}
           onChangeLocation={requestAndUpdateLocation}
           registerBackHandler={(fn) => {
             backInterceptorRef.current = fn;

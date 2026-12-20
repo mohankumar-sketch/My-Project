@@ -22,7 +22,7 @@ export const sourceRegistry = Object.freeze({
     name: "IMD CAP Alerts",
     url:
       process.env.CAP_FEED_URL ||
-      "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml",
+      "https://sachet.ndma.gov.in/cap_public_website/FetchAllAlertDetails",
     fetchXmlBaseUrl:
       "https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile",
     fields: Object.freeze(["cap_xml_alerts"]),

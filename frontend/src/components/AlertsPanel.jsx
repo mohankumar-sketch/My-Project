@@ -1,90 +1,120 @@
 import { X, AlertTriangle, Radio } from "lucide-react";
 
 function formatTime(value) {
-  if (!value) return "Timestamp unavailable";
+  if (!value) return "Time unavailable";
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString();
 }
 
-function severityClass(severity) {
+function getSeverityMeta(severity) {
   const s = String(severity || "").toLowerCase();
-  if (s === "high" || s === "severe" || s === "extreme") {
-    return "ds-status-badge--red";
+  if (s === "red" || s === "extreme" || s === "severe" || s === "high") {
+    return { label: severity || "Red", className: "ds-sev-red" };
   }
-  if (s === "medium" || s === "moderate") {
-    return "ds-status-badge--orange";
+  if (s === "orange" || s === "moderate" || s === "medium") {
+    return { label: severity || "Orange", className: "ds-sev-orange" };
   }
-  if (s === "low" || s === "minor") {
-    return "ds-status-badge--safe";
+  if (s === "yellow" || s === "minor" || s === "watch") {
+    return { label: severity || "Yellow", className: "ds-sev-yellow" };
   }
-  return "ds-status-badge--unavailable";
+  if (s === "green" || s === "low") {
+    return { label: severity || "Green", className: "ds-sev-green" };
+  }
+  return { label: severity || "Unknown", className: "ds-sev-unknown" };
+}
+
+function formatAffectedDistricts(alert) {
+  if (Array.isArray(alert?.areas) && alert.areas.length > 0) {
+    const names = alert.areas.map((a) => a?.areaDesc).filter(Boolean);
+    if (names.length > 0) return names.join(", ");
+  }
+  if (alert?.district) return alert.district;
+  return "Andhra Pradesh";
 }
 
 export default function AlertsPanel({
   alerts = [],
   status = "unavailable",
+  loading = false,
   lastFetchedAt = null,
   onClose,
 }) {
   return (
-    <aside className="ds-alerts-panel" aria-label="Active alerts">
-      <div className="ds-popup-header">
+    <aside className="ds-alerts-sheet" aria-label="IMD and hazard alerts">
+      <div className="ds-alerts-head">
         <div>
-          <h2 className="ds-popup-title">Alerts</h2>
-          <p className="ds-popup-coords">
-            Weather: {formatTime(lastFetchedAt?.weather)} · CAP:{" "}
-            {formatTime(lastFetchedAt?.capAlerts)}
+          <h2 className="ds-alerts-title">IMD Alerts</h2>
+          <p className="ds-alerts-meta">
+            CAP: {formatTime(lastFetchedAt?.capAlerts)} · Weather:{" "}
+            {formatTime(lastFetchedAt?.weather)}
           </p>
         </div>
         {onClose && (
           <button
             type="button"
-            className="ds-popup-close"
+            className="ds-dock-icon-btn ds-alerts-close"
             onClick={onClose}
-            aria-label="Close alerts panel"
+            aria-label="Close alerts"
           >
-            <X size={15} strokeWidth={1.75} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
       </div>
 
-      {status === "unavailable" ? (
-        <div className="alert-box alert-info" style={{ marginBottom: 0 }}>
-          <strong>data unavailable:</strong> Live weather and IMD CAP alert
-          feeds are currently unavailable. No synthetic alerts are displayed.
+      {loading ? (
+        <div className="ds-alerts-list" aria-busy="true" aria-label="Loading alerts">
+          <div className="ds-skeleton-card" />
+          <div className="ds-skeleton-card" />
+        </div>
+      ) : status === "unavailable" ? (
+        <div className="ds-alerts-empty">
+          <strong>Alerts data unavailable</strong>
+          <span>
+            Live IMD CAP and weather feeds could not be reached. No synthetic
+            alerts are shown.
+          </span>
         </div>
       ) : alerts.length === 0 ? (
-        <p className="hint-text" style={{ margin: 0 }}>
-          No active AP-relevant IMD CAP alerts or zone changes reported.
-        </p>
+        <div className="ds-alerts-empty">
+          <strong>No active alerts</strong>
+          <span>No active IMD CAP alerts or hazard escalations right now.</span>
+        </div>
       ) : (
         <div className="ds-alerts-list">
-          {alerts.map((alert) => (
-            <article key={alert.dedupeKey || alert.id} className="ds-alert-item">
-              <div className="ds-alert-item-top">
-                <span className="ds-source-pill">
-                  {alert.source === "IMD" ? (
-                    <Radio size={12} strokeWidth={2} aria-hidden="true" />
-                  ) : (
-                    <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />
-                  )}
-                  {alert.source || "computed"}
-                </span>
-                <span className={`ds-status-badge ${severityClass(alert.severity)}`}>
-                  {alert.severity || "Unknown"}
-                </span>
-              </div>
-
-              <div className="ds-alert-title">{alert.title}</div>
-              <div className="ds-alert-time">{formatTime(alert.timestamp)}</div>
-
-              {alert.recommendedAction && (
-                <div className="ds-alert-action">
-                  <strong>Action:</strong> {alert.recommendedAction}
+          {alerts.map((alert) => {
+            const sev = getSeverityMeta(alert.severity);
+            return (
+              <article key={alert.dedupeKey || alert.id} className="ds-alert-item">
+                <div className="ds-alert-item-top">
+                  <span className="ds-source-pill">
+                    {alert.source === "IMD" ? (
+                      <Radio size={12} strokeWidth={2} aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    {alert.source || "computed"}
+                  </span>
+                  <span className={`ds-sev-pill ${sev.className}`}>
+                    {sev.label}
+                  </span>
                 </div>
-              )}
-            </article>
-          ))}
+
+                <div className="ds-alert-title">{alert.title}</div>
+                <div className="ds-alert-district">
+                  District(s): {formatAffectedDistricts(alert)}
+                </div>
+                <div className="ds-alert-time">
+                  Issued: {formatTime(alert.timestamp)}
+                </div>
+
+                {(alert.description || alert.recommendedAction) && (
+                  <p className="ds-alert-desc">
+                    {alert.description || alert.recommendedAction}
+                  </p>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </aside>
