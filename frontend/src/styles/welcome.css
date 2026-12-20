@@ -1,0 +1,369 @@
+/* ALERTX Welcome Page — organic flood-atmosphere styling
+ * Colours drawn from wet monsoon earth, dark olive storm foliage, murky slate-peat water,
+ * warm rain-lit parchment ink, and distant amber emergency beacon reflections.
+ */
+
+.welcome-screen {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background-color: #161812;
+  color: #efe7d8;
+}
+
+/* Full-screen flood background with slow continuous cinematic zoom */
+.welcome-bg-media {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  transform-origin: 50% 42%;
+  animation: welcome-kenburns 26s ease-in-out infinite alternate;
+  will-change: transform;
+  z-index: 0;
+}
+
+@keyframes welcome-kenburns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.13) translate3d(1%, -1.4%, 0);
+  }
+}
+
+/* Subtle dark earthen storm overlay for crisp text readability while keeping flood atmosphere visible */
+.welcome-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(
+      ellipse 85% 55% at 50% 38%,
+      rgba(22, 24, 18, 0.24) 0%,
+      rgba(20, 22, 16, 0.62) 68%,
+      rgba(15, 16, 12, 0.88) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(18, 20, 15, 0.52) 0%,
+      rgba(20, 21, 16, 0.28) 38%,
+      rgba(18, 17, 13, 0.72) 72%,
+      rgba(14, 14, 10, 0.92) 100%
+    );
+}
+
+/* Subtle atmospheric lighting — warm emergency lantern reflection + rare muted cloud flash */
+.welcome-atmosphere {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      circle at 22% 76%,
+      rgba(217, 130, 43, 0.22) 0%,
+      rgba(217, 130, 43, 0) 46%
+    ),
+    radial-gradient(
+      circle at 78% 28%,
+      rgba(130, 138, 104, 0.16) 0%,
+      rgba(130, 138, 104, 0) 50%
+    );
+  animation: welcome-atmosphere-shift 11s ease-in-out infinite alternate;
+}
+
+@keyframes welcome-atmosphere-shift {
+  0% {
+    opacity: 0.65;
+  }
+  55% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.72;
+  }
+}
+
+.welcome-cloud-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 90% 42% at 52% 8%,
+    rgba(229, 206, 168, 0.18) 0%,
+    rgba(229, 206, 168, 0) 70%
+  );
+  opacity: 0;
+  animation: welcome-cloud-flash 14s ease-in-out infinite;
+}
+
+@keyframes welcome-cloud-flash {
+  0%,
+  72%,
+  100% {
+    opacity: 0;
+  }
+  74% {
+    opacity: 0.75;
+  }
+  76% {
+    opacity: 0.15;
+  }
+  77.5% {
+    opacity: 0.55;
+  }
+  81% {
+    opacity: 0;
+  }
+}
+
+/* Canvas rain particle overlay — sits cleanly behind foreground text for crisp legibility */
+.welcome-rain-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Foreground content stack */
+.welcome-content {
+  position: relative;
+  z-index: 4;
+  padding: 28px 24px 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  margin-top: auto;
+  margin-bottom: auto;
+  animation: welcome-content-enter 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes welcome-content-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.welcome-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(3rem, 13vw, 3.85rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.02;
+  color: #f3ebdc;
+  text-shadow:
+    0 4px 24px rgba(12, 11, 8, 0.85),
+    0 0 32px rgba(217, 130, 43, 0.25);
+}
+
+.welcome-subtitle {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.45;
+  color: #d9c9a8;
+  max-width: 310px;
+  text-shadow: 0 2px 12px rgba(10, 10, 7, 0.85);
+}
+
+.welcome-rule {
+  width: 64px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(217, 130, 43, 0) 0%,
+    rgba(232, 168, 78, 0.95) 50%,
+    rgba(217, 130, 43, 0) 100%
+  );
+  margin: 2px 0;
+}
+
+.welcome-tagline {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #f3d092;
+  letter-spacing: 0.01em;
+  text-wrap: balance;
+  max-width: 330px;
+  text-shadow: 0 2px 14px rgba(10, 10, 7, 0.92);
+}
+
+.welcome-description {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: #dcd3c1;
+  max-width: 320px;
+  text-shadow: 0 2px 12px rgba(10, 10, 7, 0.9);
+}
+
+/* Prominent rectangular GET STARTED button with animated glowing border */
+.welcome-cta-shell {
+  position: relative;
+  margin-top: 14px;
+  padding: 2px;
+  border-radius: 6px;
+  width: 100%;
+  max-width: 268px;
+  overflow: hidden;
+  background: rgba(217, 130, 43, 0.35);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.45),
+    0 0 24px rgba(217, 130, 43, 0.32);
+  animation: welcome-btn-glow 3.2s ease-in-out infinite alternate;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.welcome-cta-shell::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 240%;
+  height: 440%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(244, 191, 106, 0) 0deg,
+    rgba(244, 191, 106, 0.98) 55deg,
+    rgba(217, 130, 43, 0.9) 95deg,
+    rgba(244, 191, 106, 0) 160deg,
+    rgba(244, 191, 106, 0) 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  animation: welcome-border-spin 4s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes welcome-border-spin {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes welcome-btn-glow {
+  0% {
+    box-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.48),
+      0 0 16px rgba(217, 130, 43, 0.28);
+  }
+  100% {
+    box-shadow:
+      0 12px 34px rgba(0, 0, 0, 0.56),
+      0 0 32px rgba(235, 152, 56, 0.52);
+  }
+}
+
+.welcome-cta-btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 54px;
+  padding: 14px 28px;
+  border: none;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #6e3d19 0%, #b56122 50%, #7d451c 100%);
+  background-size: 200% 100%;
+  background-position: 0% 50%;
+  color: #f6eedf;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background-position 0.45s ease,
+    letter-spacing 0.25s ease,
+    filter 0.22s ease;
+}
+
+.welcome-cta-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(246, 226, 188, 0.26) 48%,
+    transparent 76%
+  );
+  transform: translateX(-120%);
+  animation: welcome-cta-sheen 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes welcome-cta-sheen {
+  0%,
+  55% {
+    transform: translateX(-120%);
+  }
+  85%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+.welcome-cta-shell:hover {
+  transform: translateY(-2px);
+}
+
+.welcome-cta-shell:hover .welcome-cta-btn {
+  background-position: 100% 50%;
+  letter-spacing: 0.19em;
+  filter: brightness(1.08);
+}
+
+.welcome-cta-shell:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.welcome-cta-btn:focus-visible {
+  outline: 2px solid #f4bf6a;
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-bg-media,
+  .welcome-atmosphere,
+  .welcome-cloud-glow,
+  .welcome-content,
+  .welcome-cta-shell,
+  .welcome-cta-shell::before,
+  .welcome-cta-btn::after {
+    animation: none;
+  }
+}

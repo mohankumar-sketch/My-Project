@@ -84,6 +84,7 @@ function formatWeatherSummary(point) {
 export default function MapPage({
   position,
   manualLocation,
+  locationNotice = null,
   onChangeLocation,
   registerBackHandler,
 }) {
@@ -496,6 +497,12 @@ export default function MapPage({
             role="alert"
           >
             {sosFeedback.text}
+          </div>
+        )}
+
+        {!position && locationNotice && (
+          <div className="alert-box alert-warning" role="status">
+            <strong>Reduced functionality:</strong> {locationNotice.message}
           </div>
         )}
 

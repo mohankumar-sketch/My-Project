@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
-import LocationPermissionPage from "./pages/LocationPermissionPage.jsx";
+import WelcomePage from "./pages/WelcomePage.jsx";
 import MapPage from "./pages/MapPage.jsx";
+import { requestUserLocation } from "./services/locationService.js";
 
 export default function App() {
-  const [screen, setScreen] = useState("location"); // "location" | "map"
+  const [screen, setScreen] = useState("welcome"); // "welcome" | "map"
   const [position, setPosition] = useState(null);
-  const [manualLocation, setManualLocation] = useState(null);
+  const [locationNotice, setLocationNotice] = useState(null);
+  const [locating, setLocating] = useState(false);
   const backInterceptorRef = useRef(null);
   const screenRef = useRef(screen);
 
@@ -28,7 +30,7 @@ export default function App() {
         return;
       }
       if (screenRef.current === "map") {
-        setScreen("location");
+        setScreen("welcome");
         return;
       }
       CapApp.exitApp();
@@ -45,30 +47,37 @@ export default function App() {
     };
   }, []);
 
-  function handleLocationGranted(coords) {
-    setPosition(coords);
-    setManualLocation(null);
-    setScreen("map");
-  }
+  async function requestAndUpdateLocation() {
+    setLocating(true);
+    const result = await requestUserLocation();
+    setLocating(false);
 
-  function handleManualSelected(region) {
-    setPosition(null);
-    setManualLocation(region);
+    if (result.ok && result.position) {
+      setPosition(result.position);
+      setLocationNotice(null);
+    } else {
+      setPosition(null);
+      setLocationNotice({
+        code: result.errorCode,
+        message: result.message,
+      });
+    }
     setScreen("map");
   }
 
   return (
     <div className="app-shell">
-      {screen === "location" ? (
-        <LocationPermissionPage
-          onLocationGranted={handleLocationGranted}
-          onManualSelected={handleManualSelected}
+      {screen === "welcome" ? (
+        <WelcomePage
+          onGetStarted={requestAndUpdateLocation}
+          loading={locating}
         />
       ) : (
         <MapPage
           position={position}
-          manualLocation={manualLocation}
-          onChangeLocation={() => setScreen("location")}
+          manualLocation={null}
+          locationNotice={locationNotice}
+          onChangeLocation={requestAndUpdateLocation}
           registerBackHandler={(fn) => {
             backInterceptorRef.current = fn;
           }}
