@@ -195,9 +195,13 @@ export function evaluatePointHazard({
 
 export function extractEffectiveValues(location, fallbackTimestamp = null) {
   const current = location?.current ?? null;
+  // Prefer mean sea-level pressure so hill elevation does not cause false cyclone alerts.
+  const pressure =
+    toNullableNumber(current?.pressureMsl) ??
+    toNullableNumber(current?.surfacePressure);
   return {
     effectiveGust: toNullableNumber(current?.windGusts10m),
-    effectivePressure: toNullableNumber(current?.surfacePressure),
+    effectivePressure: pressure,
     effectivePrecip: toNullableNumber(current?.precipitation),
     elevationM: toNullableNumber(location?.elevation),
     dataTimestamp:

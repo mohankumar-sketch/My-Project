@@ -119,4 +119,42 @@ describe("hazard_polygons", () => {
     expect(turfBooleanIntersects(composed.greenHull, composed.redFeatures[0])).toBe(false);
     expect(turfBooleanIntersects(composed.greenHull, composed.orangeFeatures[0])).toBe(false);
   });
+
+  it("refreshes popup properties from latest telemetry while reusing cached clipped geometry", () => {
+    const first = composeHazardLayers({
+      points: [
+        {
+          latitude: 16.5,
+          longitude: 80.6,
+          district: "Test",
+          zone: "ORANGE",
+          hazard: "cyclone",
+          dataTimestamp: "2026-12-22T12:00",
+          triggeringValues: { effectiveGust: 68 },
+        },
+      ],
+      boundaryFeature: testLandBoundary,
+      boundaryKey: "test-cache",
+    });
+
+    const second = composeHazardLayers({
+      points: [
+        {
+          latitude: 16.5,
+          longitude: 80.6,
+          district: "Test",
+          zone: "ORANGE",
+          hazard: "cyclone",
+          dataTimestamp: "2026-12-22T12:15",
+          triggeringValues: { effectiveGust: 74 },
+        },
+      ],
+      boundaryFeature: testLandBoundary,
+      boundaryKey: "test-cache",
+    });
+
+    expect(first.orangeFeatures[0].properties.dataTimestamp).toBe("2026-12-22T12:00");
+    expect(second.orangeFeatures[0].properties.dataTimestamp).toBe("2026-12-22T12:15");
+    expect(second.orangeFeatures[0].properties.triggeringValues.effectiveGust).toBe(74);
+  });
 });

@@ -10,7 +10,7 @@ export const sourceRegistry = Object.freeze({
       "wind_speed_10m",
       "wind_gusts_10m",
       "precipitation",
-      "surface_pressure",
+      "pressure_msl",
       "elevation",
     ]),
     refreshIntervalMs: 10 * 60 * 1000, // 10 min

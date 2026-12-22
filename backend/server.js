@@ -29,10 +29,19 @@ import { createAuthRouter } from "./routes/auth.js";
 import { createSheltersRouter } from "./routes/shelters.js";
 import { createAlertsRouter } from "./routes/alerts.js";
 
+function isSourceDue(source, entry, nowMs = Date.now()) {
+  if (!entry?.lastAttemptAt) return true;
+  if (!source.refreshIntervalMs) return false;
+  const lastMs = Date.parse(entry.lastAttemptAt);
+  if (Number.isNaN(lastMs)) return true;
+  return nowMs - lastMs >= source.refreshIntervalMs;
+}
+
 export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
   const app = express();
   const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
-  let initPromise = null;
+  let censusInitPromise = null;
+  let refreshInFlight = null;
 
   app.use(
     cors(allowedOrigin ? { origin: allowedOrigin } : undefined)
@@ -41,27 +50,63 @@ export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
 
   if (lazyInit) {
     app.use(async (_req, _res, next) => {
-      if (!initPromise) {
-        initPromise = initializeTelemetry({
-          startTelemetryScheduler: false,
-        }).then(async () => {
-          const cachedCensus = getCachedSource(sourceRegistry.apCensus.id);
-          const districtNames = getDistrictNames(cachedCensus.value);
-          await Promise.allSettled([
-            fetchCoastalWeather({ censusData: cachedCensus.value })
-              .then((data) => recordSourceSuccess(sourceRegistry.openMeteo.id, data))
-              .catch((err) => recordSourceFailure(sourceRegistry.openMeteo.id, err)),
-            fetchCapAlerts({ districtNames })
-              .then((res) =>
-                recordSourceSuccess(sourceRegistry.imdCapAlerts.id, res.value, {
-                  etag: res.etag,
-                })
-              )
-              .catch((err) => recordSourceFailure(sourceRegistry.imdCapAlerts.id, err)),
-          ]);
-        });
+      try {
+        const cachedCensus = getCachedSource(sourceRegistry.apCensus.id);
+        if (!cachedCensus.value && !censusInitPromise) {
+          censusInitPromise = initializeTelemetry({
+            startTelemetryScheduler: false,
+          }).finally(() => {
+            censusInitPromise = null;
+          });
+        }
+        if (censusInitPromise) {
+          await censusInitPromise;
+        }
+
+        const nowMs = Date.now();
+        const weatherDue = isSourceDue(
+          sourceRegistry.openMeteo,
+          getCachedSource(sourceRegistry.openMeteo.id),
+          nowMs
+        );
+        const capDue = isSourceDue(
+          sourceRegistry.imdCapAlerts,
+          getCachedSource(sourceRegistry.imdCapAlerts.id),
+          nowMs
+        );
+
+        if ((weatherDue || capDue) && !refreshInFlight) {
+          const censusNow = getCachedSource(sourceRegistry.apCensus.id);
+          const districtNames = getDistrictNames(censusNow.value);
+          const tasks = [];
+          if (weatherDue) {
+            tasks.push(
+              fetchCoastalWeather({ censusData: censusNow.value })
+                .then((data) => recordSourceSuccess(sourceRegistry.openMeteo.id, data))
+                .catch((err) => recordSourceFailure(sourceRegistry.openMeteo.id, err))
+            );
+          }
+          if (capDue) {
+            tasks.push(
+              fetchCapAlerts({ districtNames })
+                .then((res) =>
+                  recordSourceSuccess(sourceRegistry.imdCapAlerts.id, res.value, {
+                    etag: res.etag,
+                  })
+                )
+                .catch((err) => recordSourceFailure(sourceRegistry.imdCapAlerts.id, err))
+            );
+          }
+          refreshInFlight = Promise.allSettled(tasks).finally(() => {
+            refreshInFlight = null;
+          });
+        }
+        if (refreshInFlight) {
+          await refreshInFlight;
+        }
+      } catch {
+        // Endpoints expose truthful "unavailable" state on failure.
       }
-      await initPromise;
       next();
     });
   }

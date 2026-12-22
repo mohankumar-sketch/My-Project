@@ -82,6 +82,7 @@ export default function MapPage({
   const mapCtrlRef = useRef(null);
   const toastTimerRef = useRef(null);
   const seenAlertKeysRef = useRef(new Set());
+  const showAlertsRef = useRef(false);
 
   const [livePosition, setLivePosition] = useState(position);
   const [isTrackingLive, setIsTrackingLive] = useState(false);
@@ -112,6 +113,10 @@ export default function MapPage({
   const [showPopup, setShowPopup] = useState(true);
   const [routeInfo, setRouteInfo] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
+
+  useEffect(() => {
+    showAlertsRef.current = showAlerts;
+  }, [showAlerts]);
 
   const shelterBundle = useMemo(() => loadShelters(), []);
 
@@ -283,7 +288,7 @@ export default function MapPage({
         }
       }
       if (newCount > 0) {
-        setUnreadCount((prev) => (showAlerts ? 0 : prev + newCount));
+        setUnreadCount((prev) => (showAlertsRef.current ? 0 : prev + newCount));
       }
       if (list.length > 0) {
         notifier.notifyNewAlerts(list);
@@ -309,17 +314,25 @@ export default function MapPage({
         });
       }
     }
-  }, [manualLocation?.district, notifier, showAlerts]);
+  }, [manualLocation?.district, notifier]);
 
   useEffect(() => {
     loadZones();
     loadAlerts();
-    const timer = setInterval(() => {
+    const alertsTimer = setInterval(() => {
       if (isOnline) {
         loadAlerts();
       }
     }, 60_000);
-    return () => clearInterval(timer);
+    const zonesTimer = setInterval(() => {
+      if (isOnline) {
+        loadZones();
+      }
+    }, 5 * 60_000);
+    return () => {
+      clearInterval(alertsTimer);
+      clearInterval(zonesTimer);
+    };
   }, [loadZones, loadAlerts, isOnline]);
 
   // Fetch live Andhra Pradesh state border GeoJSON and cache locally.
@@ -643,7 +656,7 @@ export default function MapPage({
             statusMessage={statusMessage}
             isLiveTracking={isTrackingLive}
             shelters={nearestResult.shelters}
-            emptyMessage="No official shelter records loaded yet (ap_shelters.json is empty)."
+            emptyMessage="No matching shelter records found."
             onSelectShelter={handleSelectShelter}
             onClose={() => setShowPopup(false)}
           />

@@ -10,7 +10,7 @@ const WEATHER_VARIABLES = Object.freeze([
   "wind_speed_10m",
   "wind_gusts_10m",
   "precipitation",
-  "surface_pressure",
+  "pressure_msl",
 ]);
 
 function chunkArray(items, size) {
@@ -42,6 +42,7 @@ function normalizeLocationPayload(payload, point) {
           windSpeed10m: toNullableNumber(current.wind_speed_10m),
           windGusts10m: toNullableNumber(current.wind_gusts_10m),
           precipitation: toNullableNumber(current.precipitation),
+          pressureMsl: toNullableNumber(current.pressure_msl),
           surfacePressure: toNullableNumber(current.surface_pressure),
         }
       : null,
@@ -56,6 +57,9 @@ function normalizeLocationPayload(payload, point) {
             : [],
           precipitation: Array.isArray(hourly.precipitation)
             ? hourly.precipitation.map(toNullableNumber)
+            : [],
+          pressureMsl: Array.isArray(hourly.pressure_msl)
+            ? hourly.pressure_msl.map(toNullableNumber)
             : [],
           surfacePressure: Array.isArray(hourly.surface_pressure)
             ? hourly.surface_pressure.map(toNullableNumber)

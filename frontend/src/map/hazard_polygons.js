@@ -381,20 +381,39 @@ export function buildOrganicContour(point, { radiusKmOverride = null } = {}) {
 
 function getClippedContour(point, boundaryFeature, boundaryKey) {
   const key = `${boundaryKey}:${point.latitude.toFixed(4)}:${point.longitude.toFixed(4)}:${point.zone}:${point.hazard || ""}`;
+  let geometry = null;
   if (clipCache.has(key)) {
-    return clipCache.get(key);
+    geometry = clipCache.get(key);
+  } else {
+    const contour = buildOrganicContour(point);
+    if (!contour) return null;
+    const clipped = safeIntersect(contour, boundaryFeature);
+    geometry = clipped?.geometry ?? null;
+
+    if (clipCache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = clipCache.keys().next().value;
+      if (oldest !== undefined) clipCache.delete(oldest);
+    }
+    clipCache.set(key, geometry);
   }
 
-  const contour = buildOrganicContour(point);
-  if (!contour) return null;
-  const clipped = safeIntersect(contour, boundaryFeature);
-
-  if (clipCache.size >= MAX_CACHE_ENTRIES) {
-    const oldest = clipCache.keys().next().value;
-    if (oldest !== undefined) clipCache.delete(oldest);
-  }
-  clipCache.set(key, clipped);
-  return clipped;
+  if (!geometry) return null;
+  // Always attach fresh telemetry metadata so popup values & timestamps never go stale.
+  return {
+    type: "Feature",
+    geometry,
+    properties: {
+      zone: point?.zone ?? "UNAVAILABLE",
+      hazard: point?.hazard ?? null,
+      severity: point?.severity ?? null,
+      district: point?.district ?? null,
+      latitude: point.latitude,
+      longitude: point.longitude,
+      recommendedAction: point?.recommendedAction ?? null,
+      dataTimestamp: point?.dataTimestamp ?? null,
+      triggeringValues: point?.triggeringValues ?? null,
+    },
+  };
 }
 
 function carveTierAgainstBlockers(features, blockers) {

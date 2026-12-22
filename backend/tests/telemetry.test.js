@@ -237,7 +237,7 @@ describe("weatherService", () => {
     assert.match(parsedUrl.searchParams.get("current"), /wind_speed_10m/);
     assert.match(parsedUrl.searchParams.get("current"), /wind_gusts_10m/);
     assert.match(parsedUrl.searchParams.get("current"), /precipitation/);
-    assert.match(parsedUrl.searchParams.get("current"), /surface_pressure/);
+    assert.match(parsedUrl.searchParams.get("current"), /pressure_msl/);
 
     const result = await fetchCoastalWeather({
       censusData: sampleCensus,
@@ -255,14 +255,14 @@ describe("weatherService", () => {
             wind_speed_10m: 22.4,
             wind_gusts_10m: 38.1,
             precipitation: 0,
-            surface_pressure: 1009.5,
+            pressure_msl: 1011.2,
           },
           hourly: {
             time: ["2026-12-20T08:00"],
             wind_speed_10m: [22.4],
             wind_gusts_10m: [38.1],
             precipitation: [0],
-            surface_pressure: [1009.5],
+            pressure_msl: [1011.2],
           },
         }),
       }),
@@ -271,6 +271,7 @@ describe("weatherService", () => {
     assert.equal(result.pointCount, 1);
     assert.equal(result.locations[0].elevation, 12);
     assert.equal(result.locations[0].current.windGusts10m, 38.1);
+    assert.equal(result.locations[0].current.pressureMsl, 1011.2);
   });
 });
 
