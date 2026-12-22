@@ -1,0 +1,376 @@
+{
+  "generatedAt": "2026-12-22T16:50:48.985Z",
+  "sources": [
+    {
+      "fileName": "osm_shelters.geojson",
+      "format": "geojson",
+      "rawRecords": 9
+    }
+  ],
+  "boundsChecked": {
+    "minLat": 12.6,
+    "maxLat": 19.2,
+    "minLon": 76.7,
+    "maxLon": 84.8
+  },
+  "totals": {
+    "acceptedShelters": 9,
+    "rejectedShelters": 0,
+    "unassignedDistrictCount": 9,
+    "districtsTracked": 18
+  },
+  "districtsWithZeroData": [
+    "Anakapalli",
+    "Anantapur",
+    "Bapatla",
+    "Chittoor",
+    "Dr. B.R. Ambedkar Konaseema",
+    "East Godavari",
+    "Guntur",
+    "Kadapa",
+    "Kakinada",
+    "Krishna",
+    "Kurnool",
+    "Prakasam",
+    "Sri Potti Sriramulu Nellore",
+    "Srikakulam",
+    "Tirupati",
+    "Visakhapatnam",
+    "Vizianagaram",
+    "West Godavari"
+  ],
+  "districtsWithIncompleteData": [],
+  "validationIssues": {
+    "outOfBounds": [],
+    "duplicateIds": [],
+    "nearDuplicateCoordinates": [],
+    "invalidCapacities": [],
+    "missingCoordinates": []
+  },
+  "districts": [
+    {
+      "district": "Anakapalli",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Anantapur",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Bapatla",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Chittoor",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Dr. B.R. Ambedkar Konaseema",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "East Godavari",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Guntur",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Kadapa",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Kakinada",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Krishna",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Kurnool",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Prakasam",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Sri Potti Sriramulu Nellore",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Srikakulam",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Tirupati",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Visakhapatnam",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "Vizianagaram",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    },
+    {
+      "district": "West Godavari",
+      "totalRecords": 0,
+      "completeRecords": 0,
+      "incompleteRecords": 0,
+      "verifiedRecords": 0,
+      "unverifiedRecords": 0,
+      "missingFieldsBreakdown": {
+        "id": 0,
+        "name": 0,
+        "mandal": 0,
+        "village": 0,
+        "coordinates": 0,
+        "capacity": 0,
+        "facilities": 0
+      },
+      "status": "zero_records"
+    }
+  ]
+}

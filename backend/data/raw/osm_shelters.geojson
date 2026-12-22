@@ -1,0 +1,156 @@
+{
+  "type": "FeatureCollection",
+  "generator": "overpass-turbo",
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+  "timestamp": "2026-12-22T16:41:44Z",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "way/133765119",
+      "properties": {
+        "@id": "way/133765119",
+        "building": "office",
+        "name": "Cyclone Warning Centre",
+        "office": "government",
+        "@geometry": "center"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.3297608,
+          17.721638
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1235785313",
+      "properties": {
+        "@id": "way/1235785313",
+        "building": "public",
+        "name": "Cyclone Shelter",
+        "@geometry": "center"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.9642865,
+          16.4217929
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/11041946922",
+      "properties": {
+        "@id": "node/11041946922",
+        "amenity": "refugee_site",
+        "name": "Pora Cyclone Building"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.2328727,
+          16.575202
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/11041947008",
+      "properties": {
+        "@id": "node/11041947008",
+        "amenity": "refugee_site",
+        "name": "Cyclone Shelter , Pallam Island"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.2067658,
+          16.5562759
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/11533579484",
+      "properties": {
+        "@id": "node/11533579484",
+        "amenity": "shelter",
+        "name": "Cyclone Shelter"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.0584503,
+          17.5331998
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/11533579487",
+      "properties": {
+        "@id": "node/11533579487",
+        "amenity": "shelter",
+        "name": "Eenadu HudHud Cyclone Shelters"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.0629448,
+          17.5260945
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/11576154835",
+      "properties": {
+        "@id": "node/11576154835",
+        "check_date": "2024-04-01",
+        "name": "Andhra Prada State Disaster Management Authority",
+        "office": "government"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.6154131,
+          16.4702469
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/12078199190",
+      "properties": {
+        "@id": "node/12078199190",
+        "amenity": "refugee_site",
+        "name": "Multi Purpose Cyclone Shelter"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.5084311,
+          15.8411992
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/13703302359",
+      "properties": {
+        "@id": "node/13703302359",
+        "historic": "memorial",
+        "name": "1864 Cyclone Memorial of Fruvall"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.1521054,
+          16.1516321
+        ]
+      }
+    }
+  ]
+}
