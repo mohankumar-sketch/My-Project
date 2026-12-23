@@ -1,0 +1,338 @@
+// Pure nearby-shelter filtering, hazard intersection, throttling, and clustering logic.
+// Uses only real shelter records loaded by shelter_loader.js and live /api/hazard/zones telemetry.
+// Never fabricates shelters, capacities, or safety claims.
+
+import turfBooleanIntersects from "@turf/boolean-intersects";
+import turfBuffer from "@turf/buffer";
+import { point as turfPoint } from "@turf/helpers";
+import {
+  haversineKm,
+  extractRedZoneFeatures,
+  isPointInRedZone,
+} from "./route_calculator.js";
+
+export const NEARBY_RADIUS_KM = 15;
+export const MAX_PANEL_SHELTERS = 5;
+export const LOCATION_THROTTLE_MS = 5_000;
+export const LOCATION_MIN_MOVE_M = 100;
+export const CLUSTER_THRESHOLD = 50;
+
+const EARTH_KM_PER_DEG_LAT = 111.32;
+const UNUSABLE_STATUSES = new Set([
+  "closed",
+  "damaged",
+  "unsafe",
+  "inactive",
+  "condemned",
+  "unavailable",
+]);
+
+function isFiniteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+export function isValidLocation(loc) {
+  return Boolean(loc && isFiniteNumber(loc.latitude) && isFiniteNumber(loc.longitude));
+}
+
+export function buildBoundingBox(lat, lon, radiusKm = NEARBY_RADIUS_KM) {
+  // Pad by 1% so boundary points (~14.99 km) are never pruned prior to exact Haversine check.
+  const paddedKm = radiusKm * 1.01;
+  const latDelta = paddedKm / EARTH_KM_PER_DEG_LAT;
+  const cosLat = Math.max(0.01, Math.abs(Math.cos((lat * Math.PI) / 180)));
+  const lonDelta = paddedKm / (EARTH_KM_PER_DEG_LAT * cosLat);
+  return {
+    minLat: lat - latDelta,
+    maxLat: lat + latDelta,
+    minLon: lon - lonDelta,
+    maxLon: lon + lonDelta,
+  };
+}
+
+export function isInsideBoundingBox(lat, lon, bbox) {
+  if (!bbox) return false;
+  return (
+    lat >= bbox.minLat &&
+    lat <= bbox.maxLat &&
+    lon >= bbox.minLon &&
+    lon <= bbox.maxLon
+  );
+}
+
+export function extractDangerZoneFeatures(hazardData) {
+  const grid = Array.isArray(hazardData?.zones?.gridCells?.features)
+    ? hazardData.zones.gridCells.features
+    : [];
+  const districts = Array.isArray(hazardData?.zones?.districts?.features)
+    ? hazardData.zones.districts.features
+    : [];
+  const source = grid.length > 0 ? grid : districts;
+  return source.filter((f) => {
+    const z = f?.properties?.zone;
+    return (z === "RED" || z === "ORANGE") && Boolean(f?.geometry);
+  });
+}
+
+export function buildRadiusCirclePolygon(center, radiusKm = NEARBY_RADIUS_KM) {
+  if (!isValidLocation(center) || !isFiniteNumber(radiusKm) || radiusKm <= 0) {
+    return null;
+  }
+  try {
+    return turfBuffer(turfPoint([center.longitude, center.latitude]), radiusKm, {
+      units: "kilometers",
+      steps: 48,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function doesDangerZoneIntersectCircle({
+  center,
+  radiusKm = NEARBY_RADIUS_KM,
+  hazardData,
+} = {}) {
+  if (!isValidLocation(center) || !hazardData) return false;
+
+  const dangerFeatures = extractDangerZoneFeatures(hazardData);
+  const circlePoly = buildRadiusCirclePolygon(center, radiusKm);
+
+  if (circlePoly && dangerFeatures.length > 0) {
+    for (const feature of dangerFeatures) {
+      try {
+        if (turfBooleanIntersects(circlePoly, feature)) {
+          return true;
+        }
+      } catch {
+        // Continue checking remaining features and points.
+      }
+    }
+  }
+
+  // Fallback / supplement: check raw RED/ORANGE telemetry points within radiusKm.
+  const points = Array.isArray(hazardData?.points) ? hazardData.points : [];
+  for (const pt of points) {
+    if (pt?.zone !== "RED" && pt?.zone !== "ORANGE") continue;
+    if (!isFiniteNumber(pt?.latitude) || !isFiniteNumber(pt?.longitude)) continue;
+    if (haversineKm(center.latitude, center.longitude, pt.latitude, pt.longitude) <= radiusKm) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function hasOsmShelterSource(shelters = []) {
+  return shelters.some((s) => {
+    const src = String(s?.dataSource || "").toLowerCase();
+    return src.includes("osm") || src.includes("openstreetmap");
+  });
+}
+
+export function shouldRecomputeLocation(prev, next, nowMs = Date.now(), lastUpdatedMs = 0) {
+  if (!isValidLocation(next)) return false;
+  if (!isValidLocation(prev)) return true;
+  const elapsedMs = nowMs - lastUpdatedMs;
+  if (elapsedMs >= LOCATION_THROTTLE_MS) return true;
+  const movedMeters =
+    haversineKm(prev.latitude, prev.longitude, next.latitude, next.longitude) * 1000;
+  return movedMeters > LOCATION_MIN_MOVE_M;
+}
+
+export function computeNearbyShelters({
+  userLocation,
+  shelters = [],
+  hazardData = null,
+  radiusKm = NEARBY_RADIUS_KM,
+  limit = MAX_PANEL_SHELTERS,
+} = {}) {
+  const safeShelters = Array.isArray(shelters) ? shelters : [];
+  const totalLoaded = safeShelters.length;
+
+  if (!isValidLocation(userLocation)) {
+    return {
+      state: "location_required",
+      hasActiveHazard: false,
+      totalLoaded,
+      inRangeShelters: [],
+      nearestShelters: [],
+      excludedRedZoneCount: 0,
+      badgeCount: 0,
+      message: "Allow location access or pick a district manually to view nearby shelters.",
+    };
+  }
+
+  if (totalLoaded === 0) {
+    return {
+      state: "no_data",
+      hasActiveHazard: false,
+      totalLoaded: 0,
+      inRangeShelters: [],
+      nearestShelters: [],
+      excludedRedZoneCount: 0,
+      badgeCount: 0,
+      message: "No shelter data available yet",
+    };
+  }
+
+  const hasActiveHazard = doesDangerZoneIntersectCircle({
+    center: userLocation,
+    radiusKm,
+    hazardData,
+  });
+
+  if (!hasActiveHazard) {
+    return {
+      state: "all_green",
+      hasActiveHazard: false,
+      totalLoaded,
+      inRangeShelters: [],
+      nearestShelters: [],
+      excludedRedZoneCount: 0,
+      badgeCount: 0,
+      message: `No active hazard zones within ${radiusKm} km`,
+    };
+  }
+
+  const redZoneFeatures = extractRedZoneFeatures(hazardData);
+  const bbox = buildBoundingBox(userLocation.latitude, userLocation.longitude, radiusKm);
+  const inRangeShelters = [];
+  const recommendable = [];
+  let excludedRedZoneCount = 0;
+
+  for (const shelter of safeShelters) {
+    if (!isFiniteNumber(shelter?.latitude) || !isFiniteNumber(shelter?.longitude)) {
+      continue;
+    }
+    // Fast bounding-box pre-filter before exact Haversine distance.
+    if (!isInsideBoundingBox(shelter.latitude, shelter.longitude, bbox)) {
+      continue;
+    }
+
+    const rawDistanceKm = haversineKm(
+      userLocation.latitude,
+      userLocation.longitude,
+      shelter.latitude,
+      shelter.longitude
+    );
+    if (rawDistanceKm > radiusKm) {
+      continue;
+    }
+
+    const distanceKm = Number(rawDistanceKm.toFixed(2));
+    const inRedZone = isPointInRedZone(shelter.latitude, shelter.longitude, redZoneFeatures);
+    const status = String(shelter.operationalStatus || "unknown").toLowerCase();
+    const isUnusable = UNUSABLE_STATUSES.has(status);
+    const verified = shelter.verificationStatus === "verified";
+    const confirmedOpen = verified && status === "open";
+
+    const enriched = {
+      ...shelter,
+      distanceKm,
+      inRedZone,
+      safetyConfirmed: confirmedOpen,
+      statusNote: inRedZone
+        ? "Inside red zone, not recommended"
+        : confirmedOpen
+          ? "Verified open"
+          : "Operational status unconfirmed",
+    };
+
+    inRangeShelters.push(enriched);
+
+    if (inRedZone) {
+      excludedRedZoneCount += 1;
+    } else if (!isUnusable) {
+      recommendable.push(enriched);
+    }
+  }
+
+  const sortByDistance = (a, b) => {
+    if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
+    const vA = a.verificationStatus === "verified" ? 0 : 1;
+    const vB = b.verificationStatus === "verified" ? 0 : 1;
+    if (vA !== vB) return vA - vB;
+    return String(a.id ?? a.name ?? "").localeCompare(String(b.id ?? b.name ?? ""));
+  };
+
+  inRangeShelters.sort(sortByDistance);
+  recommendable.sort(sortByDistance);
+
+  const nearestShelters = recommendable.slice(0, Math.max(0, limit));
+
+  if (inRangeShelters.length === 0) {
+    return {
+      state: "none_in_range",
+      hasActiveHazard: true,
+      totalLoaded,
+      inRangeShelters: [],
+      nearestShelters: [],
+      excludedRedZoneCount: 0,
+      badgeCount: 0,
+      message: `No shelters within ${radiusKm} km`,
+    };
+  }
+
+  return {
+    state: "ready",
+    hasActiveHazard: true,
+    totalLoaded,
+    inRangeShelters,
+    nearestShelters,
+    excludedRedZoneCount,
+    badgeCount: inRangeShelters.length,
+    message: null,
+  };
+}
+
+export function clusterShelters(
+  shelters = [],
+  { threshold = CLUSTER_THRESHOLD, cellSizeDeg = 0.025 } = {}
+) {
+  if (!Array.isArray(shelters) || shelters.length <= threshold) {
+    return { markers: Array.isArray(shelters) ? shelters : [], clusters: [] };
+  }
+
+  const buckets = new Map();
+  for (const shelter of shelters) {
+    if (!isFiniteNumber(shelter?.latitude) || !isFiniteNumber(shelter?.longitude)) {
+      continue;
+    }
+    const row = Math.floor(shelter.latitude / cellSizeDeg);
+    const col = Math.floor(shelter.longitude / cellSizeDeg);
+    const key = `${row}:${col}`;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(shelter);
+  }
+
+  const markers = [];
+  const clusters = [];
+
+  for (const [key, items] of buckets.entries()) {
+    if (items.length === 1) {
+      markers.push(items[0]);
+      continue;
+    }
+    let sumLat = 0;
+    let sumLon = 0;
+    let anyRed = false;
+    let verifiedCount = 0;
+    for (const s of items) {
+      sumLat += s.latitude;
+      sumLon += s.longitude;
+      if (s.inRedZone) anyRed = true;
+      if (s.verificationStatus === "verified") verifiedCount += 1;
+    }
+    clusters.push({
+      id: `cluster-${key}`,
+      latitude: sumLat / items.length,
+      longitude: sumLon / items.length,
+      count: items.length,
+      verifiedCount,
+      anyInRedZone: anyRed,
+      shelters: items,
+    });
+  }
+
+  return { markers, clusters };
+}

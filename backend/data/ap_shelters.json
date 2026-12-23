@@ -1,7 +1,7 @@
 {
   "type": "FeatureCollection",
   "metadata": {
-    "generatedAt": "2026-12-22T16:50:48.985Z",
+    "generatedAt": "2026-12-23T17:46:05.418Z",
     "sources": [
       {
         "fileName": "osm_shelters.geojson",
@@ -9,35 +9,11 @@
         "rawRecords": 9
       }
     ],
-    "totalFeatures": 9,
-    "rejectedCount": 0,
+    "totalFeatures": 6,
+    "rejectedCount": 3,
     "verificationPolicy": "verificationStatus is 'verified' only when explicitly marked by source; operationalStatus defaults to 'unknown'"
   },
   "features": [
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          83.3297608,
-          17.721638
-        ]
-      },
-      "properties": {
-        "id": "way/133765119",
-        "name": "Cyclone Warning Centre",
-        "district": null,
-        "mandal": null,
-        "village": null,
-        "latitude": 17.721638,
-        "longitude": 83.3297608,
-        "capacity": null,
-        "facilities": [],
-        "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
-        "verificationStatus": "unverified"
-      }
-    },
     {
       "type": "Feature",
       "geometry": {
@@ -50,7 +26,8 @@
       "properties": {
         "id": "way/1235785313",
         "name": "Cyclone Shelter",
-        "district": null,
+        "district": "Dr. B.R. Ambedkar Konaseema",
+        "districtSource": "derived from coordinates",
         "mandal": null,
         "village": null,
         "latitude": 16.4217929,
@@ -58,7 +35,7 @@
         "capacity": null,
         "facilities": [],
         "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
+        "dataSource": "OpenStreetMap contributors (ODbL)",
         "verificationStatus": "unverified"
       }
     },
@@ -74,7 +51,8 @@
       "properties": {
         "id": "node/11041946922",
         "name": "Pora Cyclone Building",
-        "district": null,
+        "district": "Dr. B.R. Ambedkar Konaseema",
+        "districtSource": "derived from coordinates",
         "mandal": null,
         "village": null,
         "latitude": 16.575202,
@@ -82,7 +60,7 @@
         "capacity": null,
         "facilities": [],
         "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
+        "dataSource": "OpenStreetMap contributors (ODbL)",
         "verificationStatus": "unverified"
       }
     },
@@ -98,7 +76,8 @@
       "properties": {
         "id": "node/11041947008",
         "name": "Cyclone Shelter , Pallam Island",
-        "district": null,
+        "district": "Dr. B.R. Ambedkar Konaseema",
+        "districtSource": "derived from coordinates",
         "mandal": null,
         "village": null,
         "latitude": 16.5562759,
@@ -106,7 +85,7 @@
         "capacity": null,
         "facilities": [],
         "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
+        "dataSource": "OpenStreetMap contributors (ODbL)",
         "verificationStatus": "unverified"
       }
     },
@@ -122,7 +101,8 @@
       "properties": {
         "id": "node/11533579484",
         "name": "Cyclone Shelter",
-        "district": null,
+        "district": "Anakapalli",
+        "districtSource": "derived from coordinates",
         "mandal": null,
         "village": null,
         "latitude": 17.5331998,
@@ -130,7 +110,7 @@
         "capacity": null,
         "facilities": [],
         "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
+        "dataSource": "OpenStreetMap contributors (ODbL)",
         "verificationStatus": "unverified"
       }
     },
@@ -146,7 +126,8 @@
       "properties": {
         "id": "node/11533579487",
         "name": "Eenadu HudHud Cyclone Shelters",
-        "district": null,
+        "district": "Anakapalli",
+        "districtSource": "derived from coordinates",
         "mandal": null,
         "village": null,
         "latitude": 17.5260945,
@@ -154,31 +135,7 @@
         "capacity": null,
         "facilities": [],
         "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
-        "verificationStatus": "unverified"
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          80.6154131,
-          16.4702469
-        ]
-      },
-      "properties": {
-        "id": "node/11576154835",
-        "name": "Andhra Prada State Disaster Management Authority",
-        "district": null,
-        "mandal": null,
-        "village": null,
-        "latitude": 16.4702469,
-        "longitude": 80.6154131,
-        "capacity": null,
-        "facilities": [],
-        "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
+        "dataSource": "OpenStreetMap contributors (ODbL)",
         "verificationStatus": "unverified"
       }
     },
@@ -194,7 +151,8 @@
       "properties": {
         "id": "node/12078199190",
         "name": "Multi Purpose Cyclone Shelter",
-        "district": null,
+        "district": "Bapatla",
+        "districtSource": "derived from coordinates",
         "mandal": null,
         "village": null,
         "latitude": 15.8411992,
@@ -202,31 +160,7 @@
         "capacity": null,
         "facilities": [],
         "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
-        "verificationStatus": "unverified"
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          81.1521054,
-          16.1516321
-        ]
-      },
-      "properties": {
-        "id": "node/13703302359",
-        "name": "1864 Cyclone Memorial of Fruvall",
-        "district": null,
-        "mandal": null,
-        "village": null,
-        "latitude": 16.1516321,
-        "longitude": 81.1521054,
-        "capacity": null,
-        "facilities": [],
-        "operationalStatus": "unknown",
-        "dataSource": "osm_shelters.geojson",
+        "dataSource": "OpenStreetMap contributors (ODbL)",
         "verificationStatus": "unverified"
       }
     }

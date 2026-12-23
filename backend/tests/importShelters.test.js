@@ -13,6 +13,7 @@ import {
   buildCoverageReport,
   parseGeoJsonContent,
   parseKmlContent,
+  applyDerivedDistricts,
   runImport,
 } from "../scripts/import-shelters.js";
 
@@ -234,5 +235,91 @@ describe("format parsers and GeoJSON/report output", () => {
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("excludes office, historic, and warning/memorial/authority records and sets OSM defaults", () => {
+    const osmGeo = {
+      type: "FeatureCollection",
+      generator: "overpass-turbo",
+      copyright: "The data included in this document is from www.openstreetmap.org.",
+      features: [
+        {
+          type: "Feature",
+          id: "way/1",
+          geometry: { type: "Point", coordinates: [83.3, 17.7] },
+          properties: { name: "Cyclone Warning Centre", office: "government" },
+        },
+        {
+          type: "Feature",
+          id: "node/2",
+          geometry: { type: "Point", coordinates: [81.1, 16.1] },
+          properties: { name: "1864 Cyclone Memorial", historic: "memorial" },
+        },
+        {
+          type: "Feature",
+          id: "node/3",
+          geometry: { type: "Point", coordinates: [80.6, 16.4] },
+          properties: { name: "Disaster Management Authority" },
+        },
+        {
+          type: "Feature",
+          id: "node/4",
+          geometry: { type: "Point", coordinates: [82.2, 16.5] },
+          properties: { name: "Real Cyclone Shelter", verified: "yes" },
+        },
+      ],
+    };
+
+    const parsed = parseGeoJsonContent(osmGeo, "osm_shelters.geojson");
+    const { accepted, rejected, validationIssues } = validateShelters(parsed);
+
+    assert.equal(accepted.length, 1);
+    assert.equal(rejected.length, 3);
+    assert.equal(validationIssues.nonShelters.length, 3);
+    assert.equal(accepted[0].id, "node/4");
+    assert.equal(accepted[0].dataSource, "OpenStreetMap contributors (ODbL)");
+    assert.equal(accepted[0].verificationStatus, "unverified");
+    assert.equal(accepted[0].operationalStatus, "unknown");
+    assert.equal(accepted[0].district, null);
+    assert.equal(accepted[0].capacity, null);
+  });
+
+  it("derives null districts from census point-in-polygon without overwriting source districts", () => {
+    const censusDistricts = [
+      {
+        name: "Krishna",
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [80.5, 16.0],
+              [81.5, 16.0],
+              [81.5, 16.8],
+              [80.5, 16.8],
+              [80.5, 16.0],
+            ],
+          ],
+        },
+      },
+    ];
+
+    const shelters = [
+      { id: "inside", district: null, districtSource: null, latitude: 16.4, longitude: 81.0 },
+      { id: "outside", district: null, districtSource: null, latitude: 17.7, longitude: 83.3 },
+      { id: "preset", district: "Guntur", districtSource: null, latitude: 16.4, longitude: 81.0 },
+    ];
+
+    const derivedCount = applyDerivedDistricts(shelters, censusDistricts);
+    assert.equal(derivedCount, 1);
+
+    assert.equal(shelters[0].district, "Krishna");
+    assert.equal(shelters[0].districtSource, "derived from coordinates");
+
+    assert.equal(shelters[1].district, null);
+    assert.equal(shelters[1].districtSource, null);
+
+    // Must never overwrite district provided by source file.
+    assert.equal(shelters[2].district, "Guntur");
+    assert.equal(shelters[2].districtSource, null);
   });
 });

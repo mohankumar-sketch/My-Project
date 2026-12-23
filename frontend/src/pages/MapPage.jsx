@@ -3,6 +3,7 @@ import TopBar from "../components/TopBar.jsx";
 import PopupCard from "../components/PopupCard.jsx";
 import AlertsPanel from "../components/AlertsPanel.jsx";
 import FloatingControls from "../components/FloatingControls.jsx";
+import NearbySheltersPanel from "../components/NearbySheltersPanel.jsx";
 import { createShelterMap } from "../map/shelter_map.js";
 import { loadShelters } from "../utils/shelter_loader.js";
 import {
@@ -11,6 +12,12 @@ import {
   calculateShortestRoute,
   haversineKm,
 } from "../utils/route_calculator.js";
+import {
+  NEARBY_RADIUS_KM,
+  computeNearbyShelters,
+  hasOsmShelterSource,
+  shouldRecomputeLocation,
+} from "../utils/nearby_shelters.js";
 import { createNotificationDispatcher } from "../utils/notifications.js";
 import {
   cacheSheltersSnapshot,
@@ -31,7 +38,32 @@ import {
   fetchHazardZones,
   fetchAlerts,
   fetchApBoundary,
+  fetchRegions,
 } from "../services/apiClient.js";
+
+function getShelterKey(shelter) {
+  return shelter?.id ?? `${shelter?.name ?? "shelter"}-${shelter?.latitude ?? 0}-${shelter?.longitude ?? 0}`;
+}
+
+function getDistrictReferenceLocation(hazardData, districtName) {
+  if (!districtName) return null;
+  const target = districtName.trim().toLowerCase();
+  const points = Array.isArray(hazardData?.points) ? hazardData.points : [];
+  const matching = points.filter(
+    (pt) =>
+      String(pt?.district || "").trim().toLowerCase() === target &&
+      typeof pt?.latitude === "number" &&
+      typeof pt?.longitude === "number"
+  );
+  if (matching.length === 0) return null;
+  const sumLat = matching.reduce((acc, pt) => acc + pt.latitude, 0);
+  const sumLon = matching.reduce((acc, pt) => acc + pt.longitude, 0);
+  return {
+    latitude: sumLat / matching.length,
+    longitude: sumLon / matching.length,
+    accuracy: null,
+  };
+}
 
 function formatTimestamp(ts) {
   if (!ts) return "never";
@@ -83,10 +115,14 @@ export default function MapPage({
   const toastTimerRef = useRef(null);
   const seenAlertKeysRef = useRef(new Set());
   const showAlertsRef = useRef(false);
+  const lastNearbyUpdateRef = useRef(0);
 
   const [livePosition, setLivePosition] = useState(position);
+  const [nearbyPosition, setNearbyPosition] = useState(position);
   const [isTrackingLive, setIsTrackingLive] = useState(false);
   const [liveLocationError, setLiveLocationError] = useState(locationNotice);
+  const [availableDistricts, setAvailableDistricts] = useState([]);
+  const [manualDistrict, setManualDistrict] = useState(manualLocation?.district || "");
 
   const [isOnline, setIsOnline] = useState(true);
   const [sheltersCachedAt, setSheltersCachedAt] = useState(null);
@@ -110,8 +146,12 @@ export default function MapPage({
   const [toast, setToast] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [showPopup, setShowPopup] = useState(true);
+  const [showPopup, setShowPopup] = useState(false);
+  const [showSheltersPanel, setShowSheltersPanel] = useState(false);
+  const [selectedShelter, setSelectedShelter] = useState(null);
+  const [expandedShelterKey, setExpandedShelterKey] = useState(null);
   const [routeInfo, setRouteInfo] = useState(null);
+  const [routeShelterKey, setRouteShelterKey] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
 
   useEffect(() => {
@@ -119,6 +159,42 @@ export default function MapPage({
   }, [showAlerts]);
 
   const shelterBundle = useMemo(() => loadShelters(), []);
+  const osmSourcePresent = useMemo(
+    () => hasOsmShelterSource(shelterBundle.shelters),
+    [shelterBundle.shelters]
+  );
+
+  // Load real district list from AP census for manual fallback when GPS is unavailable.
+  useEffect(() => {
+    let active = true;
+    fetchRegions()
+      .then((res) => {
+        if (active && Array.isArray(res?.districts)) {
+          setAvailableDistricts(res.districts);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Throttle nearby-shelter recomputation to once per 5 s or movement > 100 m.
+  useEffect(() => {
+    if (!livePosition) {
+      setNearbyPosition(null);
+      lastNearbyUpdateRef.current = 0;
+      return;
+    }
+    const nowMs = Date.now();
+    setNearbyPosition((prev) => {
+      if (shouldRecomputeLocation(prev, livePosition, nowMs, lastNearbyUpdateRef.current)) {
+        lastNearbyUpdateRef.current = nowMs;
+        return livePosition;
+      }
+      return prev;
+    });
+  }, [livePosition]);
 
   useEffect(() => {
     if (position) {
@@ -202,6 +278,10 @@ export default function MapPage({
         setShowAlerts(false);
         return true;
       }
+      if (showSheltersPanel) {
+        setShowSheltersPanel(false);
+        return true;
+      }
       if (showPopup) {
         setShowPopup(false);
         return true;
@@ -209,7 +289,7 @@ export default function MapPage({
       return false;
     });
     return () => registerBackHandler(null);
-  }, [registerBackHandler, searchOpen, showAlerts, showPopup]);
+  }, [registerBackHandler, searchOpen, showAlerts, showSheltersPanel, showPopup]);
 
   const notifier = useMemo(
     () =>
@@ -417,28 +497,72 @@ export default function MapPage({
     return results.slice(0, 8);
   }, [searchQuery, hazardState.data, filteredShelters]);
 
+  const effectiveNearbyLocation = useMemo(() => {
+    if (nearbyPosition) return nearbyPosition;
+    if (manualDistrict) {
+      return getDistrictReferenceLocation(hazardState.data, manualDistrict);
+    }
+    return null;
+  }, [nearbyPosition, manualDistrict, hazardState.data]);
+
+  const nearbyState = useMemo(
+    () =>
+      computeNearbyShelters({
+        userLocation: effectiveNearbyLocation,
+        shelters: shelterBundle.shelters,
+        hazardData: hazardState.data,
+        radiusKm: NEARBY_RADIUS_KM,
+        limit: 5,
+      }),
+    [effectiveNearbyLocation, shelterBundle.shelters, hazardState.data]
+  );
+
   const nearestResult = useMemo(() => {
-    if (!livePosition) {
+    if (!effectiveNearbyLocation) {
       return {
-        shelters: filteredShelters.slice(0, 5),
+        shelters: [],
         excludedRedZoneCount: 0,
       };
     }
     return findNearestSafeShelters({
-      userLocation: livePosition,
-      shelters: filteredShelters,
+      userLocation: effectiveNearbyLocation,
+      shelters: nearbyState.inRangeShelters,
       redZoneFeatures,
       limit: 5,
     });
-  }, [livePosition, filteredShelters, redZoneFeatures]);
+  }, [effectiveNearbyLocation, nearbyState.inRangeShelters, redZoneFeatures]);
+
+  const handleShelterMarkerClick = useCallback((shelter) => {
+    const key = getShelterKey(shelter);
+    setSelectedShelter(shelter);
+    setExpandedShelterKey(key);
+    setShowSheltersPanel(true);
+    setShowPopup(false);
+    setShowAlerts(false);
+    setSearchOpen(false);
+  }, []);
 
   useEffect(() => {
     const ctrl = mapCtrlRef.current;
     if (!ctrl) return;
     ctrl.setStateBoundary(apBoundary);
     ctrl.setHazardZones(hazardState.data, { boundaryFeature: apBoundary });
-    ctrl.setShelters(filteredShelters);
-  }, [apBoundary, hazardState.data, filteredShelters]);
+    ctrl.setUserRadiusCircle(effectiveNearbyLocation, {
+      visible: Boolean(effectiveNearbyLocation),
+      radiusKm: NEARBY_RADIUS_KM,
+    });
+    // Visibility rule: show shelter markers only when location is known, within 15 km,
+    // and at least one RED/ORANGE hazard zone intersects the 15 km circle.
+    ctrl.setShelters(nearbyState.inRangeShelters, {
+      onShelterClick: handleShelterMarkerClick,
+    });
+  }, [
+    apBoundary,
+    hazardState.data,
+    effectiveNearbyLocation,
+    nearbyState.inRangeShelters,
+    handleShelterMarkerClick,
+  ]);
 
   useEffect(() => {
     const ctrl = mapCtrlRef.current;
@@ -460,22 +584,25 @@ export default function MapPage({
     }
   }, [livePosition, apBoundary, hazardState.data, filteredShelters]);
 
-  async function handleSelectShelter(shelter) {
-    setShowPopup(true);
+  async function handleSelectShelter(shelter, explicitKey = null) {
+    if (!shelter || shelter.inRedZone) return;
+    const key = explicitKey ?? getShelterKey(shelter);
     setShowAlerts(false);
     if (!mapCtrlRef.current) return;
-    if (!livePosition) {
+    const origin = livePosition || effectiveNearbyLocation;
+    if (!origin) {
       mapCtrlRef.current.map.setView([shelter.latitude, shelter.longitude], 14);
       return;
     }
     const route = await calculateShortestRoute({
-      userLocation: livePosition,
+      userLocation: origin,
       shelter,
       redZoneFeatures,
       isOnline,
       orsApiKey: import.meta.env.VITE_ORS_API_KEY || null,
     });
     setRouteInfo(route);
+    setRouteShelterKey(key);
     mapCtrlRef.current.setRoute(route);
   }
 
@@ -484,23 +611,38 @@ export default function MapPage({
     if (item.type === "district" && item.feature?.geometry) {
       mapCtrlRef.current?.focusGeometry(item.feature.geometry);
     } else if (item.type === "shelter" && item.shelter) {
-      handleSelectShelter(item.shelter);
+      handleShelterMarkerClick(item.shelter);
+      mapCtrlRef.current?.map?.setView(
+        [item.shelter.latitude, item.shelter.longitude],
+        14
+      );
     }
   }
 
   function handleLocationButtonClick() {
     if (livePosition && mapCtrlRef.current) {
       mapCtrlRef.current.setUserLocation(livePosition, { pan: true });
-      setShowPopup(true);
+      setShowSheltersPanel(false);
+      setShowAlerts(false);
+      setShowPopup((prev) => !prev);
     } else {
       onChangeLocation?.();
     }
+  }
+
+  function handleSheltersButtonClick() {
+    setShowPopup(false);
+    setShowAlerts(false);
+    setSearchOpen(false);
+    setShowSheltersPanel((prev) => !prev);
   }
 
   function handleBellClick() {
     notifier.requestPermission();
     const nextOpen = !showAlerts;
     setShowAlerts(nextOpen);
+    setShowSheltersPanel(false);
+    setShowPopup(false);
     setSearchOpen(false);
     if (nextOpen) {
       setUnreadCount(0);
@@ -662,10 +804,48 @@ export default function MapPage({
           />
         )}
 
+        {showSheltersPanel && (
+          <NearbySheltersPanel
+            nearbyState={nearbyState}
+            selectedShelter={selectedShelter}
+            expandedKey={expandedShelterKey}
+            onToggleExpand={(nextKey, shelter) => {
+              setExpandedShelterKey(nextKey);
+              setSelectedShelter(shelter || null);
+            }}
+            onRouteClick={handleSelectShelter}
+            routeInfo={routeInfo}
+            routeShelterKey={routeShelterKey}
+            isOnline={isOnline}
+            hasOsmSource={osmSourcePresent}
+            districts={availableDistricts}
+            manualDistrict={manualDistrict}
+            onSelectDistrict={(dist) => {
+              setManualDistrict(dist);
+              const refLoc = getDistrictReferenceLocation(hazardState.data, dist);
+              if (refLoc && mapCtrlRef.current) {
+                mapCtrlRef.current.map.setView([refLoc.latitude, refLoc.longitude], 11);
+              }
+            }}
+            onRequestLocation={() => onChangeLocation?.()}
+            onClose={() => setShowSheltersPanel(false)}
+          />
+        )}
+
         <FloatingControls
           isLocationActive={Boolean(livePosition)}
+          isSheltersOpen={showSheltersPanel}
+          shelterCount={nearbyState.badgeCount}
+          lifted={showSheltersPanel}
           onLocationClick={handleLocationButtonClick}
+          onSheltersClick={handleSheltersButtonClick}
         />
+
+        {osmSourcePresent && (
+          <div className="ds-osm-attribution" aria-label="Map and shelter data attribution">
+            © OpenStreetMap contributors
+          </div>
+        )}
       </div>
     </main>
   );

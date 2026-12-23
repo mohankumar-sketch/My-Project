@@ -7,7 +7,12 @@ describe("shelter_loader", () => {
     const result = loadShelters({ logger });
     expect(Array.isArray(result.shelters)).toBe(true);
     expect(result.counts.loaded).toBe(result.counts.valid + result.counts.dropped);
+    expect(result.counts.valid).toBe(6);
+    expect(result.counts.dropped).toBe(0);
+    expect(result.counts.unverified).toBe(6);
+    expect(result.counts.capacityUnknown).toBe(6);
     expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(logger.info.mock.calls[0][0]).toContain("valid=6");
   });
 
   it("validates schema, drops invalid/out-of-bounds/duplicate records, and logs counts", () => {

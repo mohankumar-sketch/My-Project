@@ -234,7 +234,29 @@ function parseOperationalStatus(value) {
   return raw.toLowerCase();
 }
 
-export function normalizeShelterRecord(rawRecord, defaultSource) {
+const NON_SHELTER_NAME_RE =
+  /\b(warning\s+cent(?:re|er)|memorial|disaster\s+management\s+authority|authority)\b/i;
+
+export function detectNonShelterReason(rawRecord) {
+  if (!rawRecord || typeof rawRecord !== "object") return null;
+  if (toNullableString(rawRecord.office) !== null) {
+    return `office=${toNullableString(rawRecord.office)}`;
+  }
+  if (toNullableString(rawRecord.historic) !== null) {
+    return `historic=${toNullableString(rawRecord.historic)}`;
+  }
+  const name = toNullableString(pickField(rawRecord, FIELD_ALIASES.name));
+  if (name && NON_SHELTER_NAME_RE.test(name)) {
+    return `name_matches_non_shelter:${name}`;
+  }
+  return null;
+}
+
+export function normalizeShelterRecord(
+  rawRecord,
+  defaultSource,
+  { forceUnverified = false } = {}
+) {
   const latRaw = pickField(rawRecord, FIELD_ALIASES.latitude);
   const lonRaw = pickField(rawRecord, FIELD_ALIASES.longitude);
   const capacityParsed = parseCapacity(pickField(rawRecord, FIELD_ALIASES.capacity));
@@ -243,6 +265,7 @@ export function normalizeShelterRecord(rawRecord, defaultSource) {
     id: toNullableString(pickField(rawRecord, FIELD_ALIASES.id)),
     name: toNullableString(pickField(rawRecord, FIELD_ALIASES.name)),
     district: normalizeDistrict(pickField(rawRecord, FIELD_ALIASES.district)),
+    districtSource: null,
     mandal: toNullableString(pickField(rawRecord, FIELD_ALIASES.mandal)),
     village: toNullableString(pickField(rawRecord, FIELD_ALIASES.village)),
     latitude: parseCoordinate(latRaw),
@@ -255,14 +278,17 @@ export function normalizeShelterRecord(rawRecord, defaultSource) {
     dataSource:
       toNullableString(pickField(rawRecord, FIELD_ALIASES.dataSource)) ??
       defaultSource,
-    verificationStatus: parseVerificationStatus(
-      pickField(rawRecord, FIELD_ALIASES.verificationStatus)
-    ),
+    verificationStatus: forceUnverified
+      ? "unverified"
+      : parseVerificationStatus(
+          pickField(rawRecord, FIELD_ALIASES.verificationStatus)
+        ),
   };
 
   return {
     shelter,
     invalidCapacityRaw: capacityParsed.invalidRaw,
+    nonShelterReason: detectNonShelterReason(rawRecord),
   };
 }
 
@@ -304,10 +330,23 @@ export function validateShelters(
     nearDuplicateCoordinates: [],
     invalidCapacities: [],
     missingCoordinates: [],
+    nonShelters: [],
   };
 
   for (const entry of normalizedEntries) {
-    const { shelter, invalidCapacityRaw } = entry;
+    const { shelter, invalidCapacityRaw, nonShelterReason = null } = entry;
+
+    if (nonShelterReason) {
+      const issue = {
+        reason: `not_a_shelter (${nonShelterReason})`,
+        id: shelter.id,
+        name: shelter.name,
+        dataSource: shelter.dataSource,
+      };
+      validationIssues.nonShelters.push(issue);
+      rejected.push(issue);
+      continue;
+    }
 
     if (invalidCapacityRaw !== null) {
       validationIssues.invalidCapacities.push({
@@ -391,6 +430,81 @@ export function validateShelters(
   return { accepted, rejected, validationIssues };
 }
 
+function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersects =
+      yi > lat !== yj > lat &&
+      lon < ((xj - xi) * (lat - yi)) / (yj - yi || Number.EPSILON) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInPolygonCoords(lon, lat, polygonCoords) {
+  if (!Array.isArray(polygonCoords) || polygonCoords.length === 0) return false;
+  if (!pointInRing(lon, lat, polygonCoords[0])) return false;
+  for (let h = 1; h < polygonCoords.length; h += 1) {
+    if (pointInRing(lon, lat, polygonCoords[h])) return false;
+  }
+  return true;
+}
+
+export function pointInDistrictGeometry(lon, lat, geometry) {
+  if (!geometry) return false;
+  if (geometry.type === "Polygon") {
+    return pointInPolygonCoords(lon, lat, geometry.coordinates);
+  }
+  if (geometry.type === "MultiPolygon") {
+    return geometry.coordinates.some((coords) =>
+      pointInPolygonCoords(lon, lat, coords)
+    );
+  }
+  return false;
+}
+
+export function deriveDistrictFromCoordinates(lat, lon, censusDistricts = []) {
+  if (
+    typeof lat !== "number" ||
+    typeof lon !== "number" ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    !Array.isArray(censusDistricts)
+  ) {
+    return null;
+  }
+  for (const dist of censusDistricts) {
+    if (!dist?.name || !dist?.geometry) continue;
+    if (pointInDistrictGeometry(lon, lat, dist.geometry)) {
+      return normalizeDistrict(dist.name);
+    }
+  }
+  return null;
+}
+
+export function applyDerivedDistricts(shelters, censusDistricts = []) {
+  let derivedCount = 0;
+  for (const shelter of shelters) {
+    // Never overwrite a district that came from the source file.
+    if (shelter.district !== null) continue;
+    const matched = deriveDistrictFromCoordinates(
+      shelter.latitude,
+      shelter.longitude,
+      censusDistricts
+    );
+    if (matched) {
+      shelter.district = matched;
+      shelter.districtSource = "derived from coordinates";
+      derivedCount += 1;
+    }
+  }
+  return derivedCount;
+}
+
 export function buildGeoJsonFeatureCollection(
   shelters,
   { sources = [], rejectedCount = 0, generatedAt = new Date().toISOString() } = {}
@@ -408,6 +522,7 @@ export function buildGeoJsonFeatureCollection(
       id: shelter.id,
       name: shelter.name,
       district: shelter.district,
+      ...(shelter.districtSource ? { districtSource: shelter.districtSource } : {}),
       mandal: shelter.mandal,
       village: shelter.village,
       latitude: shelter.latitude,
@@ -539,7 +654,12 @@ export function buildCoverageReport({
       acceptedShelters: shelters.length,
       rejectedShelters: rejected.length,
       unassignedDistrictCount,
+      districtUnknownCount: unassignedDistrictCount,
       districtsTracked: districts.length,
+    },
+    districtUnknown: {
+      label: "district unknown",
+      count: unassignedDistrictCount,
     },
     districtsWithZeroData: districts
       .filter((d) => d.status === "zero_records")
@@ -607,6 +727,19 @@ export async function readXlsxFile(filePath, defaultSource) {
   return entries;
 }
 
+function isOsmGeoJson(jsonObj, defaultSource) {
+  const generator = String(jsonObj?.generator || "").toLowerCase();
+  const copyright = String(jsonObj?.copyright || "").toLowerCase();
+  const metaSource = String(jsonObj?.metadata?.source || "").toLowerCase();
+  const srcName = String(defaultSource || "").toLowerCase();
+  return (
+    generator.includes("overpass") ||
+    copyright.includes("openstreetmap.org") ||
+    metaSource.includes("openstreetmap") ||
+    /^osm[_.-]/.test(srcName)
+  );
+}
+
 export function parseGeoJsonContent(jsonObj, defaultSource) {
   const features =
     jsonObj?.type === "FeatureCollection" && Array.isArray(jsonObj.features)
@@ -621,8 +754,16 @@ export function parseGeoJsonContent(jsonObj, defaultSource) {
     throw new Error(`Unsupported GeoJSON/JSON structure in source "${defaultSource}"`);
   }
 
+  const osmExport = isOsmGeoJson(jsonObj, defaultSource);
+  const resolvedDefaultSource = osmExport
+    ? "OpenStreetMap contributors (ODbL)"
+    : defaultSource;
+
   return features.map((feature) => {
     const props = feature?.properties ? { ...feature.properties } : { ...feature };
+    if (pickField(props, FIELD_ALIASES.id) === undefined && feature?.id) {
+      props.id = feature.id;
+    }
     if (
       feature?.geometry?.type === "Point" &&
       Array.isArray(feature.geometry.coordinates) &&
@@ -636,7 +777,9 @@ export function parseGeoJsonContent(jsonObj, defaultSource) {
         props.latitude = lat;
       }
     }
-    return normalizeShelterRecord(props, defaultSource);
+    return normalizeShelterRecord(props, resolvedDefaultSource, {
+      forceUnverified: osmExport,
+    });
   });
 }
 
@@ -696,14 +839,14 @@ export function parseKmlContent(xmlText, defaultSource) {
   });
 }
 
-async function readExtraDistrictsFromCensus(censusPath) {
+async function readCensusDistricts(censusPath) {
   try {
     const raw = await readFile(censusPath, "utf8");
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed?.districts)) {
-      return parsed.districts
-        .map((d) => d?.name)
-        .filter((name) => typeof name === "string" && name.trim() !== "");
+      return parsed.districts.filter(
+        (d) => typeof d?.name === "string" && d.name.trim() !== ""
+      );
     }
   } catch {
     // Census file may be absent or unpopulated during standalone script usage.
@@ -790,8 +933,16 @@ export async function runImport({
   }
 
   const { accepted, rejected, validationIssues } = validateShelters(allEntries);
-  const extraDistricts = await readExtraDistrictsFromCensus(censusPath);
+  const censusDistricts = await readCensusDistricts(censusPath);
+  const derivedDistrictCount = applyDerivedDistricts(accepted, censusDistricts);
+  const extraDistricts = censusDistricts.map((d) => d.name);
   const generatedAt = new Date().toISOString();
+
+  if (derivedDistrictCount > 0) {
+    logger.info?.(
+      `[import-shelters] derived district from coordinates for ${derivedDistrictCount} shelter(s)`
+    );
+  }
 
   const geoJson = buildGeoJsonFeatureCollection(accepted, {
     sources,
@@ -819,6 +970,7 @@ export async function runImport({
     reportOut,
     acceptedCount: accepted.length,
     rejectedCount: rejected.length,
+    rejected,
     coverageReport,
   };
 }
@@ -838,8 +990,13 @@ if (isMainModule) {
       console.info(
         `[import-shelters] wrote ${result.acceptedCount} shelter feature(s) to ${result.sheltersOut} (${result.rejectedCount} rejected)`
       );
+      for (const item of result.rejected) {
+        console.info(
+          `[import-shelters] rejected ${item.id ?? "(no id)"} "${item.name ?? ""}" — ${item.reason}`
+        );
+      }
       console.info(
-        `[import-shelters] wrote coverage report to ${result.reportOut} (${result.coverageReport.districtsWithZeroData.length} district(s) with zero data, ${result.coverageReport.districtsWithIncompleteData.length} with incomplete data)`
+        `[import-shelters] wrote coverage report to ${result.reportOut} (${result.coverageReport.districtsWithZeroData.length} district(s) with zero data, ${result.coverageReport.districtsWithIncompleteData.length} with incomplete data, ${result.coverageReport.districtUnknown.count} district unknown)`
       );
     })
     .catch((err) => {

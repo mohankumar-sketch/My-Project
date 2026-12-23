@@ -4,7 +4,13 @@ vi.mock("leaflet", () => ({
   default: {},
 }));
 
-import { buildShelterPopupHtml, getShelterMarkerStyle } from "./shelter_map.js";
+import {
+  buildShelterPopupHtml,
+  getShelterMarkerStyle,
+  buildShelterIconSvg,
+  buildShelterMarkerIconOptions,
+  buildClusterIconOptions,
+} from "./shelter_map.js";
 
 describe("shelter_map helpers", () => {
   it("shows verification badge, Unknown capacity, and status unconfirmed note for unverified shelters", () => {
@@ -58,5 +64,34 @@ describe("shelter_map helpers", () => {
     expect(verifiedOpen.fillColor).not.toBe(unverified.fillColor);
     expect(unverified.dashArray).toBeDefined();
     expect(verifiedOpen.dashArray).toBeUndefined();
+  });
+
+  it("builds dotted home SVG icons colored by verification and dimmed in red zones", () => {
+    const verifiedSvg = buildShelterIconSvg({ verificationStatus: "verified" });
+    const unverifiedSvg = buildShelterIconSvg({ verificationStatus: "unverified" });
+    const redDimmedSvg = buildShelterIconSvg(
+      { verificationStatus: "verified" },
+      { inRedZone: true }
+    );
+
+    expect(verifiedSvg).toContain("stroke-dasharray");
+    expect(verifiedSvg).toContain("#16A34A");
+    expect(verifiedSvg).not.toContain(">?<");
+
+    expect(unverifiedSvg).toContain("stroke-dasharray");
+    expect(unverifiedSvg).toContain("#6B7280");
+    expect(unverifiedSvg).toContain(">?<");
+
+    expect(redDimmedSvg).toContain("opacity:0.4");
+
+    const markerOpts = buildShelterMarkerIconOptions(
+      { verificationStatus: "unverified" },
+      { inRedZone: true }
+    );
+    expect(markerOpts.iconSize).toEqual([20, 20]);
+    expect(markerOpts.className).toContain("ds-shelter-svg-marker--red");
+
+    const clusterOpts = buildClusterIconOptions({ count: 62, anyInRedZone: false });
+    expect(clusterOpts.html).toContain("62");
   });
 });

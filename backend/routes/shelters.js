@@ -1,5 +1,6 @@
 // Shelter registry routes.
-// Exposes regions strictly from loaded AP census and official shelter data — never fabricated lists.
+// Exposes loaded shelters as GeoJSON FeatureCollection and regions strictly from
+// AP census and imported shelter data — never fabricated lists.
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -15,34 +16,113 @@ const DEFAULT_SHELTERS_PATH = path.resolve(
   "ap_shelters.json"
 );
 
-async function readSheltersFile(sheltersPath = DEFAULT_SHELTERS_PATH) {
+async function readSheltersCollection(sheltersPath = DEFAULT_SHELTERS_PATH) {
   try {
     const raw = await readFile(sheltersPath, "utf8");
     const parsed = JSON.parse(raw);
     if (parsed?.type === "FeatureCollection" && Array.isArray(parsed.features)) {
-      return parsed.features.map((f) => f?.properties ?? {});
+      return parsed;
     }
     if (Array.isArray(parsed?.shelters)) {
-      return parsed.shelters;
+      const features = parsed.shelters.map((s) => ({
+        type: "Feature",
+        geometry:
+          typeof s?.latitude === "number" && typeof s?.longitude === "number"
+            ? { type: "Point", coordinates: [s.longitude, s.latitude] }
+            : null,
+        properties: { ...s },
+      }));
+      return {
+        type: "FeatureCollection",
+        metadata: parsed.metadata ?? {},
+        features,
+      };
     }
-    return [];
+    return null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+function summarizeSource(features, metadata) {
+  const sources = new Set();
+  for (const f of features) {
+    const src = f?.properties?.dataSource;
+    if (typeof src === "string" && src.trim() !== "") {
+      sources.add(src.trim());
+    }
+  }
+  if (sources.size > 0) {
+    return [...sources].join(", ");
+  }
+  if (Array.isArray(metadata?.sources) && metadata.sources.length > 0) {
+    return metadata.sources
+      .map((s) => s?.fileName || s?.name)
+      .filter(Boolean)
+      .join(", ");
+  }
+  return null;
 }
 
 export function createSheltersRouter({
   getCensusEntry = () => getCachedSource(sourceRegistry.apCensus.id),
-  loadShelterProperties = () => readSheltersFile(),
+  loadSheltersCollection = () => readSheltersCollection(),
+  loadShelterProperties,
 } = {}) {
   const router = Router();
+
+  const resolveCollection = async () => {
+    const col = await loadSheltersCollection();
+    if (col?.type === "FeatureCollection" && Array.isArray(col.features)) {
+      return col;
+    }
+    return null;
+  };
+
+  const resolveProperties = async () => {
+    if (typeof loadShelterProperties === "function") {
+      return loadShelterProperties();
+    }
+    const col = await resolveCollection();
+    if (!col) return [];
+    return col.features.map((f) => f?.properties ?? {});
+  };
+
+  router.get("/", async (_req, res) => {
+    const col = await resolveCollection();
+    const features = col?.features ?? [];
+
+    if (features.length === 0) {
+      return res.status(503).json({
+        status: "unavailable",
+        metadata: {
+          count: 0,
+          source: null,
+          lastUpdated: col?.metadata?.generatedAt ?? null,
+        },
+      });
+    }
+
+    const metadata = {
+      count: features.length,
+      source: summarizeSource(features, col?.metadata),
+      lastUpdated:
+        col?.metadata?.generatedAt ?? col?.metadata?.lastUpdated ?? null,
+    };
+
+    return res.json({
+      type: "FeatureCollection",
+      metadata,
+      features,
+    });
+  });
 
   router.get("/regions", async (_req, res) => {
     const censusEntry = getCensusEntry();
     const censusDistricts = Array.isArray(censusEntry?.value?.districts)
       ? censusEntry.value.districts
       : [];
-    const shelters = await loadShelterProperties();
+    const shelters = await resolveProperties();
 
     const districtSet = new Set();
     const mandalsMap = new Map();

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T16:50:48.985Z",
+  "generatedAt": "2026-12-23T17:46:05.418Z",
   "sources": [
     {
       "fileName": "osm_shelters.geojson",
@@ -14,17 +14,19 @@
     "maxLon": 84.8
   },
   "totals": {
-    "acceptedShelters": 9,
-    "rejectedShelters": 0,
-    "unassignedDistrictCount": 9,
+    "acceptedShelters": 6,
+    "rejectedShelters": 3,
+    "unassignedDistrictCount": 0,
+    "districtUnknownCount": 0,
     "districtsTracked": 18
   },
+  "districtUnknown": {
+    "label": "district unknown",
+    "count": 0
+  },
   "districtsWithZeroData": [
-    "Anakapalli",
     "Anantapur",
-    "Bapatla",
     "Chittoor",
-    "Dr. B.R. Ambedkar Konaseema",
     "East Godavari",
     "Guntur",
     "Kadapa",
@@ -39,32 +41,56 @@
     "Vizianagaram",
     "West Godavari"
   ],
-  "districtsWithIncompleteData": [],
+  "districtsWithIncompleteData": [
+    "Anakapalli",
+    "Bapatla",
+    "Dr. B.R. Ambedkar Konaseema"
+  ],
   "validationIssues": {
     "outOfBounds": [],
     "duplicateIds": [],
     "nearDuplicateCoordinates": [],
     "invalidCapacities": [],
-    "missingCoordinates": []
+    "missingCoordinates": [],
+    "nonShelters": [
+      {
+        "reason": "not_a_shelter (office=government)",
+        "id": "way/133765119",
+        "name": "Cyclone Warning Centre",
+        "dataSource": "OpenStreetMap contributors (ODbL)"
+      },
+      {
+        "reason": "not_a_shelter (office=government)",
+        "id": "node/11576154835",
+        "name": "Andhra Prada State Disaster Management Authority",
+        "dataSource": "OpenStreetMap contributors (ODbL)"
+      },
+      {
+        "reason": "not_a_shelter (historic=memorial)",
+        "id": "node/13703302359",
+        "name": "1864 Cyclone Memorial of Fruvall",
+        "dataSource": "OpenStreetMap contributors (ODbL)"
+      }
+    ]
   },
   "districts": [
     {
       "district": "Anakapalli",
-      "totalRecords": 0,
+      "totalRecords": 2,
       "completeRecords": 0,
-      "incompleteRecords": 0,
+      "incompleteRecords": 2,
       "verifiedRecords": 0,
-      "unverifiedRecords": 0,
+      "unverifiedRecords": 2,
       "missingFieldsBreakdown": {
         "id": 0,
         "name": 0,
-        "mandal": 0,
-        "village": 0,
+        "mandal": 2,
+        "village": 2,
         "coordinates": 0,
-        "capacity": 0,
-        "facilities": 0
+        "capacity": 2,
+        "facilities": 2
       },
-      "status": "zero_records"
+      "status": "incomplete"
     },
     {
       "district": "Anantapur",
@@ -86,21 +112,21 @@
     },
     {
       "district": "Bapatla",
-      "totalRecords": 0,
+      "totalRecords": 1,
       "completeRecords": 0,
-      "incompleteRecords": 0,
+      "incompleteRecords": 1,
       "verifiedRecords": 0,
-      "unverifiedRecords": 0,
+      "unverifiedRecords": 1,
       "missingFieldsBreakdown": {
         "id": 0,
         "name": 0,
-        "mandal": 0,
-        "village": 0,
+        "mandal": 1,
+        "village": 1,
         "coordinates": 0,
-        "capacity": 0,
-        "facilities": 0
+        "capacity": 1,
+        "facilities": 1
       },
-      "status": "zero_records"
+      "status": "incomplete"
     },
     {
       "district": "Chittoor",
@@ -122,21 +148,21 @@
     },
     {
       "district": "Dr. B.R. Ambedkar Konaseema",
-      "totalRecords": 0,
+      "totalRecords": 3,
       "completeRecords": 0,
-      "incompleteRecords": 0,
+      "incompleteRecords": 3,
       "verifiedRecords": 0,
-      "unverifiedRecords": 0,
+      "unverifiedRecords": 3,
       "missingFieldsBreakdown": {
         "id": 0,
         "name": 0,
-        "mandal": 0,
-        "village": 0,
+        "mandal": 3,
+        "village": 3,
         "coordinates": 0,
-        "capacity": 0,
-        "facilities": 0
+        "capacity": 3,
+        "facilities": 3
       },
-      "status": "zero_records"
+      "status": "incomplete"
     },
     {
       "district": "East Godavari",

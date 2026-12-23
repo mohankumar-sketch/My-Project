@@ -10,6 +10,21 @@ import {
   TIER_STYLES,
   composeHazardLayers,
 } from "./hazard_polygons.js";
+import {
+  NEARBY_RADIUS_KM,
+  CLUSTER_THRESHOLD,
+  clusterShelters,
+} from "../utils/nearby_shelters.js";
+
+export const NEARBY_RADIUS_CIRCLE_STYLE = Object.freeze({
+  color: "#2563EB",
+  weight: 1.5,
+  opacity: 0.45,
+  dashArray: "6 6",
+  fillColor: "#2563EB",
+  fillOpacity: 0.04,
+  interactive: false,
+});
 
 export const COASTAL_OVERLAY_STYLE = Object.freeze({
   color: "#2563EB",
@@ -50,6 +65,7 @@ function isSafetyConfirmed(shelter) {
 
 export function buildShelterPopupHtml(shelter) {
   const confirmed = isSafetyConfirmed(shelter);
+  const inRedZone = Boolean(shelter?.inRedZone);
   const name = shelter?.name || "Unnamed shelter";
   const locationParts = [shelter?.district, shelter?.mandal, shelter?.village]
     .filter((part) => typeof part === "string" && part.trim() !== "");
@@ -61,18 +77,20 @@ export function buildShelterPopupHtml(shelter) {
   const facilitiesText =
     Array.isArray(shelter?.facilities) && shelter.facilities.length > 0
       ? shelter.facilities.join(", ")
-      : "None listed";
+      : "Not listed";
   const sourceText = shelter?.dataSource || "Unknown";
   const isVerified = shelter?.verificationStatus === "verified";
 
   const badgeStyle = isVerified
     ? "background:#dcfce7;color:#166534;border:1px solid #86efac;"
-    : "background:#fef3c7;color:#92400e;border:1px solid #fcd34d;";
+    : "background:#f3f4f6;color:#374151;border:1px solid #d1d5db;";
   const badgeLabel = isVerified ? "Verified" : "Unverified";
 
-  const unconfirmedNote = confirmed
-    ? ""
-    : `<div style="margin-top:6px;padding:4px 6px;border-radius:4px;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;font-size:12px;"><strong>status unconfirmed</strong> — do not assume open or safe without official confirmation.</div>`;
+  const statusNote = inRedZone
+    ? `<div style="margin-top:6px;padding:4px 6px;border-radius:4px;background:#fee2e2;color:#b91c1c;border:1px solid #f87171;font-size:12px;"><strong>Inside red zone, not recommended</strong></div>`
+    : confirmed
+      ? ""
+      : `<div style="margin-top:6px;padding:4px 6px;border-radius:4px;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;font-size:12px;"><strong>Operational status unconfirmed</strong> — status unconfirmed; do not assume open or safe.</div>`;
 
   return [
     `<div style="min-width:190px;line-height:1.4;font-size:13px;">`,
@@ -84,9 +102,50 @@ export function buildShelterPopupHtml(shelter) {
     `<div><strong>Capacity:</strong> ${escapeHtml(capacityText)}</div>`,
     `<div><strong>Facilities:</strong> ${escapeHtml(facilitiesText)}</div>`,
     `<div><strong>Source:</strong> ${escapeHtml(sourceText)}</div>`,
-    unconfirmedNote,
+    statusNote,
     `</div>`,
   ].join("");
+}
+
+export function buildShelterIconSvg(shelter, { inRedZone = false } = {}) {
+  const isVerified = shelter?.verificationStatus === "verified";
+  const dimmed = Boolean(inRedZone || shelter?.inRedZone);
+  const stroke = isVerified ? "#16A34A" : "#6B7280";
+  const fill = isVerified ? "rgba(22,163,74,0.12)" : "rgba(107,114,128,0.10)";
+  const opacity = dimmed ? "0.4" : "1";
+
+  const unknownBadge = isVerified
+    ? ""
+    : `<circle cx="15.5" cy="4.5" r="3.6" fill="#ffffff" stroke="#6B7280" stroke-width="1"/><text x="15.5" y="6.8" text-anchor="middle" font-size="6.2" font-weight="700" font-family="system-ui,sans-serif" fill="#374151">?</text>`;
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" style="opacity:${opacity};display:block;" aria-hidden="true">` +
+    `<path d="M3 9.5L10 3.5L17 9.5V16.8H3V9.5Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-dasharray="2.1 1.6" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<path d="M8 16.8V12.5H12V16.8" fill="none" stroke="${stroke}" stroke-width="1.2" stroke-dasharray="1.8 1.4" stroke-linejoin="round"/>` +
+    unknownBadge +
+    `</svg>`
+  );
+}
+
+export function buildShelterMarkerIconOptions(shelter, options = {}) {
+  const dimmed = Boolean(options.inRedZone || shelter?.inRedZone);
+  return {
+    className: `ds-shelter-svg-marker ${dimmed ? "ds-shelter-svg-marker--red" : ""}`,
+    html: buildShelterIconSvg(shelter, options),
+    iconSize: [20, 20],
+    iconAnchor: [10, 10],
+  };
+}
+
+export function buildClusterIconOptions(cluster) {
+  const count = cluster?.count ?? 0;
+  const anyRed = Boolean(cluster?.anyInRedZone);
+  return {
+    className: `ds-shelter-cluster-marker ${anyRed ? "ds-shelter-cluster-marker--red" : ""}`,
+    html: `<span class="ds-shelter-cluster-pill">${escapeHtml(String(count))}</span>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  };
 }
 
 export function getShelterMarkerStyle(shelter) {
@@ -135,17 +194,44 @@ export function createShelterMap(container, options = {}) {
     maxZoom: 18,
   }).addTo(map);
 
-  // Strict z-order layer stacks: green hull (bottom) < yellow < orange < red < border < route < shelters < user
+  // Strict z-order layer stacks: green hull (bottom) < yellow < orange < red < border < 15km radius < route < shelters < user
   const greenHullLayer = L.layerGroup().addTo(map);
   const yellowLayer = L.layerGroup().addTo(map);
   const orangeLayer = L.layerGroup().addTo(map);
   const redLayer = L.layerGroup().addTo(map);
   const stateBorderLayer = L.layerGroup().addTo(map);
+  const radiusCircleLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
   const sheltersLayer = L.layerGroup().addTo(map);
   const userLayer = L.layerGroup().addTo(map);
 
   const zonesLayer = L.featureGroup([greenHullLayer, yellowLayer, orangeLayer, redLayer]);
+  let radiusCircle = null;
+
+  function setUserRadiusCircle(position, { visible = true, radiusKm = NEARBY_RADIUS_KM } = {}) {
+    if (
+      !visible ||
+      !position ||
+      typeof position.latitude !== "number" ||
+      typeof position.longitude !== "number"
+    ) {
+      radiusCircleLayer.clearLayers();
+      radiusCircle = null;
+      return;
+    }
+
+    const latLng = [position.latitude, position.longitude];
+    const radiusMeters = radiusKm * 1000;
+    if (radiusCircle) {
+      radiusCircle.setLatLng(latLng);
+      radiusCircle.setRadius(radiusMeters);
+    } else {
+      radiusCircle = L.circle(latLng, {
+        ...NEARBY_RADIUS_CIRCLE_STYLE,
+        radius: radiusMeters,
+      }).addTo(radiusCircleLayer);
+    }
+  }
 
   function setStateBoundary(featureOrGeoJson) {
     stateBorderLayer.clearLayers();
@@ -292,22 +378,60 @@ export function createShelterMap(container, options = {}) {
     renderTier(composed.redFeatures, TIER_STYLES.RED, redLayer);
   }
 
-  function setShelters(shelters = [], { onShelterClick } = {}) {
+  function setShelters(shelters = [], { onShelterClick, clusterThreshold = CLUSTER_THRESHOLD } = {}) {
     sheltersLayer.clearLayers();
-    for (const shelter of shelters) {
+    if (!Array.isArray(shelters) || shelters.length === 0) {
+      return;
+    }
+
+    const { markers, clusters } = clusterShelters(shelters, { threshold: clusterThreshold });
+
+    for (const cluster of clusters) {
+      const clusterMarker = L.marker([cluster.latitude, cluster.longitude], {
+        icon: L.divIcon(buildClusterIconOptions(cluster)),
+        title: `${cluster.count} nearby shelters`,
+      });
+      clusterMarker.on("click", () => {
+        const coords = cluster.shelters.map((s) => [s.latitude, s.longitude]);
+        const bounds = L.latLngBounds(coords);
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [44, 44], maxZoom: 16 });
+        } else {
+          map.setView([cluster.latitude, cluster.longitude], Math.min(16, (map.getZoom() || 12) + 2));
+        }
+      });
+      clusterMarker.addTo(sheltersLayer);
+    }
+
+    for (const shelter of markers) {
       if (
         typeof shelter?.latitude !== "number" ||
         typeof shelter?.longitude !== "number"
       ) {
         continue;
       }
-      const marker = L.circleMarker(
-        [shelter.latitude, shelter.longitude],
-        getShelterMarkerStyle(shelter)
-      ).bindPopup(buildShelterPopupHtml(shelter));
+
+      const inRed = Boolean(shelter.inRedZone);
+      const marker = L.marker([shelter.latitude, shelter.longitude], {
+        icon: L.divIcon(buildShelterMarkerIconOptions(shelter, { inRedZone: inRed })),
+        title: inRed
+          ? `${shelter.name || "Unnamed shelter"} — Inside red zone, not recommended`
+          : shelter.name || "Unnamed shelter",
+        opacity: 1,
+      });
+
+      const tooltipLabel = inRed
+        ? `${shelter.name || "Shelter"} (Inside red zone, not recommended)`
+        : shelter.name || "Unnamed shelter";
+      marker.bindTooltip(escapeHtml(tooltipLabel), {
+        direction: "top",
+        offset: [0, -10],
+      });
 
       if (typeof onShelterClick === "function") {
         marker.on("click", () => onShelterClick(shelter));
+      } else {
+        marker.bindPopup(buildShelterPopupHtml(shelter));
       }
       marker.addTo(sheltersLayer);
     }
@@ -370,6 +494,7 @@ export function createShelterMap(container, options = {}) {
     map,
     setStateBoundary,
     setUserLocation,
+    setUserRadiusCircle,
     setHazardZones,
     setShelters,
     setRoute,
