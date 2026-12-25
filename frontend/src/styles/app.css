@@ -2698,29 +2698,118 @@ body,
   cursor: pointer;
 }
 
-.ds-ai-quick-row {
-  display: flex;
-  gap: 6px;
-  padding: 8px 12px 4px;
-  flex-wrap: wrap;
+.ds-ai-composer {
+  position: relative;
   flex-shrink: 0;
 }
 
-.ds-ai-quick-btn {
-  min-height: 32px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(37, 99, 235, 0.3);
-  background: rgba(255, 255, 255, 0.85);
-  color: #1d4ed8;
-  font-size: 11.5px;
-  font-weight: var(--weight-bold);
+.ds-ai-command-menu {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+  max-height: min(310px, 52vh);
+  overflow-y: auto;
+}
+
+.ds-ai-command-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 
-.ds-ai-quick-btn:disabled {
-  opacity: 0.55;
+.ds-ai-command-item:hover:not(:disabled),
+.ds-ai-command-item:focus-visible:not(:disabled) {
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+  outline: none;
+}
+
+.ds-ai-command-item:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
+}
+
+.ds-ai-command-item--emergency {
+  color: #b91c1c;
+  background: rgba(254, 226, 226, 0.55);
+}
+
+.ds-ai-command-item--emergency:hover:not(:disabled),
+.ds-ai-command-item--emergency:focus-visible:not(:disabled) {
+  background: rgba(254, 202, 202, 0.85);
+  color: #991b1b;
+}
+
+.ds-ai-command-icon {
+  flex-shrink: 0;
+}
+
+.ds-ai-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ds-ai-menu-btn.open {
+  border-color: var(--color-link);
+  color: var(--color-link);
+  background: rgba(239, 246, 255, 0.96);
+}
+
+@media (max-width: 380px) {
+  .ds-ai-form {
+    gap: 5px;
+    padding: 7px 8px;
+  }
+
+  .ds-ai-menu-btn {
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  .ds-ai-command-menu {
+    left: 8px;
+    right: 8px;
+  }
+
+  .ds-ai-command-item {
+    min-height: 38px;
+    padding: 6px 9px;
+    font-size: 12.5px;
+  }
 }
 
 .ds-ai-messages {
@@ -3039,18 +3128,29 @@ body,
 .ds-located-weather-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-  margin-top: 4px;
+  gap: 4px;
+  margin-top: 2px;
 }
 
 .ds-located-weather-cell {
   display: flex;
   flex-direction: column;
-  padding: 4px 7px;
-  border-radius: 10px;
+  padding: 3px 7px;
+  border-radius: 9px;
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(15, 23, 42, 0.08);
   min-width: 0;
+}
+
+.ds-located-weather-cell--span2 {
+  grid-column: span 2;
+}
+
+.ds-located-weather-cell--inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 7px;
 }
 
 .ds-located-weather-label {
@@ -3196,6 +3296,35 @@ body,
   grid-column: span 2;
 }
 
+.ds-telemetry-card--inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 9px;
+}
+
+@media (max-width: 380px) {
+  .ds-telemetry-panel {
+    padding: 8px 10px;
+  }
+
+  .ds-telemetry-head {
+    margin-bottom: 6px;
+  }
+
+  .ds-telemetry-grid {
+    gap: 5px;
+  }
+
+  .ds-telemetry-card {
+    padding: 5px 8px;
+  }
+
+  .ds-telemetry-card-value {
+    font-size: 11.5px;
+  }
+}
+
 .ds-telemetry-card-label {
   font-size: 9.5px;
   font-weight: 600;
@@ -3208,6 +3337,16 @@ body,
   font-weight: 700;
   color: #0f172a;
   line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-telemetry-card-sub {
+  font-size: 9px;
+  font-weight: 500;
+  color: #475569;
+  line-height: 1.15;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3232,6 +3371,11 @@ body,
 .ds-telemetry-tier--orange {
   background: #ffedd5;
   color: #9a3412;
+}
+
+.ds-telemetry-tier--amber {
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .ds-telemetry-tier--red {

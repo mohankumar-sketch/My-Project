@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import { computeRiskFactor } from "../config/riskThresholds.js";
 
 const TIER_BADGE = {
   GREEN: { label: "GREEN", className: "ds-telemetry-tier--green" },
@@ -8,14 +9,37 @@ const TIER_BADGE = {
   UNAVAILABLE: { label: "UNAVAILABLE", className: "ds-telemetry-tier--unavailable" },
 };
 
-function formatObsTime(ts) {
-  if (!ts) return "Unavailable";
-  const parsed = new Date(ts);
-  if (Number.isNaN(parsed.getTime())) return String(ts);
-  return parsed.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const RISK_BADGE_CLASS = {
+  LOW: "ds-telemetry-tier--green",
+  MID: "ds-telemetry-tier--amber",
+  HIGH: "ds-telemetry-tier--red",
+  Unavailable: "ds-telemetry-tier--unavailable",
+};
+
+function formatIntervalLabel(intervalSec) {
+  if (typeof intervalSec !== "number" || !Number.isFinite(intervalSec) || intervalSec <= 0) {
+    return null;
+  }
+  if (intervalSec % 3600 === 0) {
+    const hrs = intervalSec / 3600;
+    return `${hrs} hr`;
+  }
+  if (intervalSec % 60 === 0) {
+    const mins = intervalSec / 60;
+    return `${mins} min`;
+  }
+  return `${intervalSec} s`;
+}
+
+export function formatElevationMeters(elevationM) {
+  if (typeof elevationM !== "number" || !Number.isFinite(elevationM)) {
+    return "Unavailable";
+  }
+  const value = Number.isInteger(elevationM)
+    ? elevationM
+    : Number(elevationM.toFixed(1));
+  const normalized = Object.is(value, -0) ? 0 : value;
+  return `${normalized} m`;
 }
 
 function stopBubble(e) {
@@ -23,12 +47,14 @@ function stopBubble(e) {
 }
 
 export default function LiveTelemetryPanel({
-  timelineState = "Unavailable",
-  liveObsTime = null,
   tier = "UNAVAILABLE",
   windSpeedKmh = null,
   pressureHpa = null,
-  peopleInZone = null,
+  districtPopulation = null,
+  townPopulation = null,
+  precipMm = null,
+  precipIntervalSec = null,
+  elevationM = null,
   placementStyle = null,
   autoCloseMs = 5000,
   onClose,
@@ -52,10 +78,30 @@ export default function LiveTelemetryPanel({
     typeof pressureHpa === "number" && Number.isFinite(pressureHpa)
       ? `${pressureHpa.toFixed(1)} hPa`
       : "Unavailable";
-  const peopleText =
-    typeof peopleInZone === "number" && Number.isFinite(peopleInZone)
-      ? peopleInZone.toLocaleString("en-IN")
+  const hasTownPop =
+    townPopulation &&
+    typeof townPopulation.population === "number" &&
+    Number.isFinite(townPopulation.population);
+  const popCardLabel = hasTownPop
+    ? "Town population (2011)"
+    : "District population (2011)";
+  const populationText = hasTownPop
+    ? townPopulation.population.toLocaleString("en-IN")
+    : typeof districtPopulation === "number" && Number.isFinite(districtPopulation)
+      ? districtPopulation.toLocaleString("en-IN")
       : "Unavailable";
+  const townNameText = hasTownPop && townPopulation.name ? townPopulation.name : null;
+
+  const riskFactor = computeRiskFactor({ zone: tier });
+  const riskClass = RISK_BADGE_CLASS[riskFactor] || RISK_BADGE_CLASS.Unavailable;
+
+  const intervalLabel = formatIntervalLabel(precipIntervalSec);
+  const precipText =
+    typeof precipMm === "number" && Number.isFinite(precipMm)
+      ? `${precipMm.toFixed(1)} mm${intervalLabel ? ` (${intervalLabel})` : ""}`
+      : "Unavailable";
+
+  const elevationText = formatElevationMeters(elevationM);
 
   return (
     <section
@@ -85,19 +131,12 @@ export default function LiveTelemetryPanel({
         </button>
       </div>
 
-      {/* 6 live/census-backed cards in 2 columns. Exact 2011 Census PCA population
-          is shown where boundaries match directly; split post-2022 districts show Unavailable. */}
+      {/* Exact 2-column order:
+          Row 1: Timeline step tier, Wind speed
+          Row 2: Atmospheric pressure, Town/District population (2011)
+          Row 3: Risk factor, Precipitation
+          Row 4: Elevation (compact full-width row) */}
       <div className="ds-telemetry-grid">
-        <div className="ds-telemetry-card">
-          <span className="ds-telemetry-card-label">Timeline state</span>
-          <strong className="ds-telemetry-card-value">{timelineState || "Unavailable"}</strong>
-        </div>
-
-        <div className="ds-telemetry-card">
-          <span className="ds-telemetry-card-label">Current live obs</span>
-          <strong className="ds-telemetry-card-value">{formatObsTime(liveObsTime)}</strong>
-        </div>
-
         <div className="ds-telemetry-card">
           <span className="ds-telemetry-card-label">Timeline step tier</span>
           <span className={`ds-telemetry-tier-badge ${badge.className}`}>
@@ -116,8 +155,30 @@ export default function LiveTelemetryPanel({
         </div>
 
         <div className="ds-telemetry-card">
-          <span className="ds-telemetry-card-label">People in zone (2011)</span>
-          <strong className="ds-telemetry-card-value">{peopleText}</strong>
+          <span className="ds-telemetry-card-label">{popCardLabel}</span>
+          <strong className="ds-telemetry-card-value">{populationText}</strong>
+          {townNameText && (
+            <span className="ds-telemetry-card-sub" title={townNameText}>
+              {townNameText}
+            </span>
+          )}
+        </div>
+
+        <div className="ds-telemetry-card">
+          <span className="ds-telemetry-card-label">Risk factor</span>
+          <span className={`ds-telemetry-tier-badge ${riskClass}`}>
+            {riskFactor}
+          </span>
+        </div>
+
+        <div className="ds-telemetry-card">
+          <span className="ds-telemetry-card-label">Precipitation</span>
+          <strong className="ds-telemetry-card-value">{precipText}</strong>
+        </div>
+
+        <div className="ds-telemetry-card ds-telemetry-card--span2 ds-telemetry-card--inline">
+          <span className="ds-telemetry-card-label">Elevation</span>
+          <strong className="ds-telemetry-card-value">{elevationText}</strong>
         </div>
       </div>
     </section>

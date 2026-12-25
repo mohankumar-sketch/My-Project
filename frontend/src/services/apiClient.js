@@ -154,8 +154,10 @@ export async function sendAssistantMessage({
 
 export async function streamAssistantMessage({
   message,
+  command = null,
   position = null,
   excludedShelterIds = [],
+  lastShelterId = null,
   onStep,
   signal,
   fetchImpl = (...args) => globalThis.fetch(...args),
@@ -169,8 +171,10 @@ export async function streamAssistantMessage({
     },
     body: JSON.stringify({
       message: typeof message === "string" ? message : "",
+      command: typeof command === "string" && command.trim() ? command.trim() : null,
       position,
       excludedShelterIds: Array.isArray(excludedShelterIds) ? excludedShelterIds : [],
+      lastShelterId: typeof lastShelterId === "string" && lastShelterId.trim() ? lastShelterId.trim() : null,
       stream: true,
     }),
   });

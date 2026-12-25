@@ -36,6 +36,7 @@ import {
   LOCATION_NAME_UNAVAILABLE,
   createReverseGeocodeClient,
 } from "../services/geocodeService.js";
+import { findNearestTownPopulation } from "../utils/townPopulation.js";
 import { createNotificationDispatcher } from "../utils/notifications.js";
 import {
   cacheSheltersSnapshot,
@@ -270,6 +271,7 @@ export default function MapPage({
     windGustKmh: null,
     pressureHpa: null,
     precipMm: null,
+    elevationM: null,
   });
   const [highlightedShelterKey, setHighlightedShelterKey] = useState(null);
   const [shelterGeoMap, setShelterGeoMap] = useState({});
@@ -445,6 +447,7 @@ export default function MapPage({
         windGustKmh: null,
         pressureHpa: null,
         precipMm: null,
+        elevationM: null,
       });
       return undefined;
     }
@@ -457,6 +460,7 @@ export default function MapPage({
       windGustKmh: null,
       pressureHpa: null,
       precipMm: null,
+      elevationM: null,
     };
 
     const points = Array.isArray(hazardState.data?.points)
@@ -487,6 +491,7 @@ export default function MapPage({
         windGustKmh: closest.triggeringValues?.effectiveGust ?? null,
         pressureHpa: closest.triggeringValues?.effectivePressure ?? null,
         precipMm: closest.triggeringValues?.effectivePrecip ?? null,
+        elevationM: closest.triggeringValues?.elevationM ?? null,
       };
     }
 
@@ -508,8 +513,16 @@ export default function MapPage({
       .then((payload) => {
         if (controller.signal.aborted) return;
         const cur = payload?.current ?? null;
+        const elevationM =
+          typeof payload?.elevation === "number" && Number.isFinite(payload.elevation)
+            ? payload.elevation
+            : null;
         if (!cur) {
-          setSearchedWeather((prev) => ({ ...prev, loading: false }));
+          setSearchedWeather((prev) => ({
+            ...prev,
+            loading: false,
+            elevationM: elevationM ?? prev.elevationM,
+          }));
           return;
         }
         const windSpeedKmh =
@@ -532,6 +545,7 @@ export default function MapPage({
           windGustKmh,
           pressureHpa,
           precipMm,
+          elevationM: elevationM ?? initial.elevationM,
         });
       })
       .catch(() => {
@@ -1310,9 +1324,14 @@ export default function MapPage({
     }
   }
 
+  const aiLastShelterIdRef = useRef(null);
+  const [aiMenuSignal, setAiMenuSignal] = useState(0);
+
   function resetAssistantSession() {
     aiAbortRef.current?.abort();
     aiRequestIdRef.current += 1;
+    aiLastShelterIdRef.current = null;
+    setAiMenuSignal(0);
     setAiMessages([]);
     setAiLiveSteps([]);
     setAiLoading(false);
@@ -1344,18 +1363,51 @@ export default function MapPage({
   }
 
   const handleSendAssistantMessage = useCallback(
-    async (text) => {
+    async (text, { command = null } = {}) => {
       aiAbortRef.current?.abort();
       const controller = new AbortController();
       aiAbortRef.current = controller;
       const requestId = aiRequestIdRef.current + 1;
       aiRequestIdRef.current = requestId;
 
+      const normalized = String(text || "")
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[^a-zA-Z0-9'\s.]/g, " ");
+      const emergencyPattern =
+        /(?<![a-z0-9])(emergency help|need rescue|help me|save me|sos|trapped|drowning|injured|ambulance|bleeding|cannot move|can't move)(?![a-z0-9])/i;
+      const medicalPattern = /(?<![a-z0-9])(injured|ambulance|bleeding)(?![a-z0-9])/i;
+      const isEmergency = command === "emergency" || emergencyPattern.test(normalized);
+      const needsAmbulance = medicalPattern.test(normalized);
+      const emergencyMsgId = isEmergency ? `em-${Date.now()}` : null;
+      const userPosition = livePosition || effectiveNearbyLocation || null;
+
       const userMsg = { id: `u-${Date.now()}`, role: "user", text };
-      setAiMessages((prev) => [...prev, userMsg]);
+      const initialMessages = [userMsg];
+      if (isEmergency) {
+        initialMessages.push({
+          id: emergencyMsgId,
+          role: "assistant",
+          text: `${needsAmbulance ? "Call 112 now. For an ambulance, call 108." : "Call 112 now."}\n• Move to higher ground or a safe spot if possible.\n• Share your district/town or turn on GPS when online to look for nearby real OpenStreetMap shelters.`,
+          warnings: [
+            needsAmbulance
+              ? "Medical emergency detected: call 112 now, and 108 for an ambulance."
+              : "Emergency detected: call 112 immediately for rescue assistance.",
+          ],
+          progressSteps: [],
+        });
+      }
+
+      setAiMessages((prev) => [...prev, ...initialMessages]);
       setAiLiveSteps([]);
-      setAiLoading(true);
       setAiError(null);
+
+      // Requirement: "Emergency help" shows "Call 112 now" immediately, even without internet or location.
+      if (isEmergency && (!isOnline || !userPosition)) {
+        setAiLoading(false);
+        return;
+      }
+
+      setAiLoading(true);
 
       const upsertStep = (step) => {
         if (aiRequestIdRef.current !== requestId) return;
@@ -1373,8 +1425,10 @@ export default function MapPage({
       try {
         const res = await streamAssistantMessage({
           message: text,
-          position: livePosition || effectiveNearbyLocation || null,
+          command,
+          position: userPosition,
           excludedShelterIds: aiExcludedIds,
+          lastShelterId: aiLastShelterIdRef.current,
           signal: controller.signal,
           onStep: upsertStep,
         });
@@ -1382,13 +1436,23 @@ export default function MapPage({
         if (aiRequestIdRef.current !== requestId) return;
 
         const assistantMsg = {
-          id: `a-${Date.now()}`,
+          id: emergencyMsgId || `a-${Date.now()}`,
           role: "assistant",
-          text: res.reply || "No response received.",
+          text: res.reply || (isEmergency ? "Call 112 now." : "No response received."),
           progressSteps: Array.isArray(res.progressSteps) ? res.progressSteps : [],
           warnings: Array.isArray(res.warnings) ? res.warnings : [],
         };
-        setAiMessages((prev) => [...prev, assistantMsg]);
+        if (emergencyMsgId) {
+          setAiMessages((prev) =>
+            prev.map((m) => (m.id === emergencyMsgId ? assistantMsg : m))
+          );
+        } else {
+          setAiMessages((prev) => [...prev, assistantMsg]);
+        }
+
+        if (res.showMenu) {
+          setAiMenuSignal((prev) => prev + 1);
+        }
 
         // Phase 4: Replace route & highlight chosen shelter on the map.
         if (res.route && Array.isArray(res.route.geometry) && res.route.geometry.length >= 2) {
@@ -1398,7 +1462,11 @@ export default function MapPage({
           setRouteInfo(res.route);
           setRouteBarVisible(true);
           mapCtrlRef.current?.setRoute(res.route);
-        } else if (res.intent === "find_shelter" || res.intent === "another_shelter") {
+        } else if (
+          res.intent === "find_shelter" ||
+          res.intent === "another_shelter" ||
+          res.intent === "show_route"
+        ) {
           setRouteInfo(null);
           setRouteBarVisible(false);
           mapCtrlRef.current?.setRoute(null);
@@ -1408,6 +1476,9 @@ export default function MapPage({
           const key = getShelterKey(res.chosenShelter);
           setSelectedShelter(res.chosenShelter);
           setHighlightedShelterKey(key);
+          if (res.chosenShelter.id) {
+            aiLastShelterIdRef.current = res.chosenShelter.id;
+          }
           if (!res.route) {
             mapCtrlRef.current?.focusShelter(res.chosenShelter);
           }
@@ -1423,6 +1494,10 @@ export default function MapPage({
         if (err?.name === "AbortError" || aiRequestIdRef.current !== requestId) {
           return;
         }
+        // Keep the instant "Call 112 now" message visible on network errors during emergencies.
+        if (isEmergency) {
+          return;
+        }
         setAiError(
           err instanceof Error
             ? err.message
@@ -1435,7 +1510,7 @@ export default function MapPage({
         }
       }
     },
-    [livePosition, effectiveNearbyLocation, aiExcludedIds]
+    [livePosition, effectiveNearbyLocation, aiExcludedIds, isOnline]
   );
 
   function handleBellClick() {
@@ -1465,24 +1540,25 @@ export default function MapPage({
       ? nearestPoint.zone
       : "UNAVAILABLE";
 
-  const telemetryTimelineState =
-    !isOnline && hazardState.fromCache
-      ? "Cached"
-      : hazardState.data?.status === "ok"
-        ? "Live"
-        : "Unavailable";
-
-  const telemetryObsTime =
-    nearestPoint?.dataTimestamp ??
-    hazardState.cachedAt ??
-    hazardState.data?.lastFetchedAt ??
-    null;
-
   const telemetryWindSpeedKmh =
     nearestPoint?.triggeringValues?.windSpeed10m ?? null;
 
   const telemetryPressureHpa =
     nearestPoint?.triggeringValues?.effectivePressure ?? null;
+
+  const telemetryPrecipMm =
+    nearestPoint?.triggeringValues?.effectivePrecip ?? null;
+
+  const telemetryPrecipIntervalSec =
+    nearestPoint?.triggeringValues?.precipIntervalSec ?? null;
+
+  const telemetryElevationM =
+    nearestPoint?.triggeringValues?.elevationM ?? null;
+
+  const telemetryTownPopulation = useMemo(
+    () => findNearestTownPopulation(livePosition || effectiveNearbyLocation),
+    [livePosition, effectiveNearbyLocation]
+  );
 
   const telemetryPeopleInZone = useMemo(() => {
     const target = String(nearestPoint?.district || manualLocation?.district || "")
@@ -1760,12 +1836,14 @@ export default function MapPage({
 
         {showPopup && showTelemetry && (
           <LiveTelemetryPanel
-            timelineState={telemetryTimelineState}
-            liveObsTime={telemetryObsTime}
             tier={zoneStatus}
             windSpeedKmh={telemetryWindSpeedKmh}
             pressureHpa={telemetryPressureHpa}
-            peopleInZone={telemetryPeopleInZone}
+            districtPopulation={telemetryPeopleInZone}
+            townPopulation={telemetryTownPopulation}
+            precipMm={telemetryPrecipMm}
+            precipIntervalSec={telemetryPrecipIntervalSec}
+            elevationM={telemetryElevationM}
             autoCloseMs={5000}
             onClose={() => setShowTelemetry(false)}
           />
@@ -1851,6 +1929,7 @@ export default function MapPage({
             liveSteps={aiLiveSteps}
             loading={aiLoading}
             error={aiError}
+            menuOpenSignal={aiMenuSignal}
             onSendMessage={handleSendAssistantMessage}
             onOpenShelterList={() => {
               setShowAssistant(false);

@@ -1,5 +1,6 @@
 import { Home, ChevronRight, X, MapPin, Activity } from "lucide-react";
 import { formatCardinalCoords } from "../services/locationService.js";
+import { formatElevationMeters } from "./LiveTelemetryPanel.jsx";
 
 const BADGE_MAP = {
   GREEN: { label: "SAFE", className: "ds-status-badge--safe" },
@@ -338,6 +339,17 @@ export default function PopupCard({
                 {weatherSummary?.loading
                   ? "…"
                   : formatWeatherVal(weatherSummary?.precipMm, "mm")}
+              </strong>
+            </div>
+            <div className="ds-located-weather-cell ds-located-weather-cell--span2 ds-located-weather-cell--inline">
+              <span className="ds-located-weather-label">Elevation</span>
+              <strong className="ds-located-weather-value">
+                {weatherSummary?.loading
+                  ? "…"
+                  : typeof weatherSummary?.elevationM === "number" &&
+                      Number.isFinite(weatherSummary.elevationM)
+                    ? formatElevationMeters(weatherSummary.elevationM)
+                    : "Unconfirmed"}
               </strong>
             </div>
           </div>

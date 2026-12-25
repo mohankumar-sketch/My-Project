@@ -228,7 +228,8 @@ describe("assistantService (Phase 2 rules)", () => {
 
     const unrelated = await planAssistantResponse({ message: "cricket score?", censusData: TEST_CENSUS, sheltersGeoJson: TEST_SHELTERS });
     assert.equal(unrelated.intent, "unrelated");
-    assert.match(unrelated.reply, /only help/i);
+    assert.equal(unrelated.showMenu, true);
+    assert.match(unrelated.reply, /menu/i);
 
     const quake = await planAssistantResponse({ message: "earthquake here", censusData: TEST_CENSUS, sheltersGeoJson: TEST_SHELTERS });
     assert.equal(quake.intent, "unsupported_disaster");
@@ -523,6 +524,245 @@ describe("POST /api/assistant/chat route validation", () => {
       assert.ok(progressLines.some((s) => s.id === "hazards" && s.status === "warning" && s.reason));
       assert.ok(progressLines.some((s) => s.id === "routes" && s.status === "warning" && s.reason));
       assert.ok(resultLine?.data?.route?.mode === "straight-line");
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("handles Show route using lastShelterId, falling back to nearest when missing or in RED zone", async () => {
+    const router = makeSimpleRouter({
+      "S-CLEAR-1": 3,
+      "S-CLEAR-2": 9,
+      "S-CLEAR-3": 15,
+    });
+
+    // Uses lastShelterId even if already in excludedShelterIds and not the closest.
+    const withLast = await planAssistantResponse({
+      message: "Show route",
+      position: { latitude: 16.85, longitude: 82.95 },
+      excludedShelterIds: ["S-CLEAR-2"],
+      lastShelterId: "S-CLEAR-2",
+      weatherEntry: MIXED_HAZARD_WEATHER,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      routeFetcher: router,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(withLast.intent, "show_route");
+    assert.equal(withLast.chosenShelter?.id, "S-CLEAR-2");
+    assert.equal(withLast.route?.mode, "road");
+
+    // No lastShelterId -> finds the nearest shelter first.
+    const withoutLast = await planAssistantResponse({
+      message: "Show route",
+      position: { latitude: 16.85, longitude: 82.95 },
+      weatherEntry: MIXED_HAZARD_WEATHER,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      routeFetcher: router,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(withoutLast.chosenShelter?.id, "S-CLEAR-1");
+
+    // lastShelterId inside RED zone -> warns and routes to nearest safe shelter.
+    const redLast = await planAssistantResponse({
+      message: "Show route",
+      position: { latitude: 16.85, longitude: 82.95 },
+      lastShelterId: "S-RED",
+      weatherEntry: MIXED_HAZARD_WEATHER,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      routeFetcher: router,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(redLast.chosenShelter?.id, "S-CLEAR-1");
+    assert.ok(redLast.warnings.some((w) => w.toLowerCase().includes("red zone")));
+  });
+
+  it("handles Check hazard here with zone + timestamp, and Unknown when missing", async () => {
+    const insideRed = await planAssistantResponse({
+      message: "Check hazard here",
+      position: { latitude: 17.55, longitude: 83.05 },
+      weatherEntry: MIXED_HAZARD_WEATHER,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(insideRed.intent, "check_hazard");
+    assert.equal(insideRed.hazardZone, "RED");
+    assert.match(insideRed.reply, /Zone: RED/);
+    assert.match(insideRed.reply, /2026-12-25T09:55:00\.000Z/);
+
+    const missing = await planAssistantResponse({
+      message: "Check hazard here",
+      position: { latitude: 17.55, longitude: 83.05 },
+      weatherEntry: { status: "failed", exposedStatus: "unavailable", fetchedAt: null, value: null },
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(missing.intent, "check_hazard");
+    assert.equal(missing.hazardZone, "Unknown");
+    assert.match(missing.reply, /Zone: Unknown/);
+    assert.match(missing.reply, /Last updated: Unavailable/);
+  });
+
+  it("handles Emergency help without location and What can you do? without live steps", async () => {
+    const emergency = await planAssistantResponse({
+      message: "Emergency help",
+      position: null,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(emergency.intent, "emergency");
+    assert.ok(emergency.reply.startsWith("Call 112 now."));
+
+    const helpEvents = [];
+    const help = await planAssistantResponse({
+      message: "What can you do?",
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      onProgress: (step) => helpEvents.push(step),
+      nowMs: TEST_NOW,
+    });
+    assert.equal(help.intent, "capabilities");
+    assert.equal(helpEvents.length, 0);
+    assert.match(help.reply, /Find nearest shelter/);
+    assert.match(help.reply, /Show route/);
+    assert.match(help.reply, /Check hazard here/);
+    assert.match(help.reply, /Emergency help/);
+  });
+
+  it("handles medical emergency (112 + 108), weather readings, prep kit, NDMA guides, thanks/bye, and command IDs", async () => {
+    const medical = await planAssistantResponse({
+      message: "injured, bleeding, need ambulance!",
+      position: null,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(medical.intent, "emergency");
+    assert.match(medical.reply, /Call 112 now/);
+    assert.match(medical.reply, /108/);
+
+    const safeCheck = await planAssistantResponse({
+      message: "is it safe?",
+      position: { latitude: 17.5, longitude: 83.0 },
+      weatherEntry: GREEN_WEATHER,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(safeCheck.intent, "check_hazard");
+    assert.match(safeCheck.reply, /Zone: GREEN/);
+    assert.match(safeCheck.reply, /2026-12-25T09:55:00\.000Z/);
+    assert.doesNotMatch(safeCheck.reply, /\bsafe\b/i);
+
+    const weatherRes = await planAssistantResponse({
+      message: "rain wind pressure elevation",
+      position: { latitude: 17.5, longitude: 83.0 },
+      weatherEntry: makeWeather([
+        {
+          latitude: 17.5,
+          longitude: 83.0,
+          district: "Anakapalli",
+          elevation: 0,
+          current: {
+            time: "2026-12-25T09:55",
+            windSpeed10m: 18.5,
+            windGusts10m: 22,
+            pressureMsl: 1011.2,
+            precipitation: 4.5,
+          },
+        },
+      ]),
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(weatherRes.intent, "weather_info");
+    assert.match(weatherRes.reply, /Rain: 4\.5 mm/);
+    assert.match(weatherRes.reply, /Wind: 18\.5 km\/h/);
+    assert.match(weatherRes.reply, /Pressure: 1011\.2 hPa/);
+    assert.match(weatherRes.reply, /Elevation: 0 m/);
+
+    const weatherMissing = await planAssistantResponse({
+      message: "elevation",
+      position: { latitude: 17.5, longitude: 83.0 },
+      weatherEntry: { status: "failed", exposedStatus: "unavailable", fetchedAt: null, value: null },
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.match(weatherMissing.reply, /Elevation: Unavailable/);
+
+    const kit = await planAssistantResponse({
+      message: "what to carry",
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(kit.intent, "prep_kit");
+    for (const item of ["water", "food", "medicines", "phone", "charger", "torch", "id documents"]) {
+      assert.match(kit.reply.toLowerCase(), new RegExp(item));
+    }
+
+    for (const [msg, heading] of [
+      ["before flood", /Before a flood \(NDMA/i],
+      ["during cyclone", /During a cyclone \(NDMA/i],
+      ["after flood", /After a flood \(NDMA/i],
+    ]) {
+      const guide = await planAssistantResponse({
+        message: msg,
+        censusData: TEST_CENSUS,
+        sheltersGeoJson: TEST_SHELTERS,
+        nowMs: TEST_NOW,
+      });
+      assert.equal(guide.intent, "safety_guide");
+      assert.match(guide.reply, heading);
+    }
+
+    const thanks = await planAssistantResponse({
+      message: "thanks!",
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+    });
+    assert.equal(thanks.intent, "thanks");
+
+    const bye = await planAssistantResponse({
+      message: "bye",
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+    });
+    assert.equal(bye.intent, "bye");
+
+    // Fixed command IDs over HTTP + invalid command rejected with 400.
+    const srv = await startServer(
+      createAssistantRouter({
+        getWeatherEntry: () => MIXED_HAZARD_WEATHER,
+        getCensusEntry: () => ({ value: TEST_CENSUS, fetchedAt: null }),
+        loadShelters: async () => TEST_SHELTERS,
+        enableRateLimit: false,
+      })
+    );
+    try {
+      const bad = await fetch(`${srv.baseUrl}/api/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "hi", command: "not_real" }),
+      });
+      assert.equal(bad.status, 400);
+
+      const okEm = await fetch(`${srv.baseUrl}/api/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "custom", command: "emergency" }),
+      });
+      assert.equal(okEm.status, 200);
+      const emBody = await okEm.json();
+      assert.equal(emBody.intent, "emergency");
+      assert.ok(emBody.reply.startsWith("Call 112 now."));
     } finally {
       await srv.close();
     }

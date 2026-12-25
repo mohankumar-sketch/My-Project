@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { computeClampedCardPosition, isAnchorPointVisible } from "./PopupCard.jsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import PopupCard, { computeClampedCardPosition, isAnchorPointVisible } from "./PopupCard.jsx";
 
 describe("PopupCard computeClampedCardPosition (360px viewport)", () => {
   it("keeps the card inside screen edges and avoids top bar, side buttons, and legend", () => {
@@ -78,5 +80,43 @@ describe("PopupCard computeClampedCardPosition (360px viewport)", () => {
         expect(box.score).toBe(0);
       }
     }
+  });
+
+  it("renders Elevation in Located here window with '0 m' and 'Unconfirmed' when missing", () => {
+    const withZero = renderToStaticMarkup(
+      createElement(PopupCard, {
+        title: "Located here",
+        mode: "located",
+        areaLabel: "Machilipatnam",
+        zoneStatus: "GREEN",
+        weatherSummary: {
+          loading: false,
+          windSpeedKmh: 10,
+          pressureHpa: 1012,
+          precipMm: 0,
+          elevationM: 0,
+        },
+      })
+    );
+    expect(withZero).toContain("Elevation");
+    expect(withZero).toContain(">0 m<");
+
+    const missing = renderToStaticMarkup(
+      createElement(PopupCard, {
+        title: "Located here",
+        mode: "located",
+        areaLabel: "Machilipatnam",
+        zoneStatus: "UNAVAILABLE",
+        weatherSummary: {
+          loading: false,
+          windSpeedKmh: null,
+          pressureHpa: null,
+          precipMm: null,
+          elevationM: null,
+        },
+      })
+    );
+    expect(missing).toContain("Elevation");
+    expect(missing).toContain(">Unconfirmed<");
   });
 });

@@ -1,16 +1,16 @@
 {
   "metadata": {
-    "source": "OpenStreetMap Nominatim administrative boundaries + Census of India 2011 PCA (backend/data/ap_census_2011_pca.json)",
+    "source": "OpenStreetMap Nominatim administrative boundaries + Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
     "censusYear": 2011,
     "censusTotalPopulation2011": 49386799,
     "censusTotalDistricts2011": 13,
-    "lastUpdated": "2026-12-25T18:58:57.644Z",
-    "note": "Post-2022 split districts keep population: null to avoid double-counting undivided 2011 totals; undivided 2011 PCA figures are preserved in census2011UndividedPopulation."
+    "lastUpdated": "2026-12-25T19:22:04.260Z",
+    "note": "District population values are whole-district totals recalculated for 2023 boundaries (Census of India 2011), not hazard-zone exposure counts."
   },
   "districts": [
     {
       "name": "Srikakulam",
-      "population": 2703114,
+      "population": 2191437,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -388,8 +388,8 @@
         "lat": 18.297,
         "lng": 83.8965
       },
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Srikakulam Urban",
@@ -443,7 +443,7 @@
     },
     {
       "name": "Vizianagaram",
-      "population": 2344474,
+      "population": 1930811,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -1183,8 +1183,8 @@
         "lat": 18.1124,
         "lng": 83.4074
       },
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Vizianagaram Urban",
@@ -1231,7 +1231,7 @@
     },
     {
       "name": "Visakhapatnam",
-      "population": null,
+      "population": 1959544,
       "coastal": true,
       "geometry": {
         "type": "MultiPolygon",
@@ -1789,8 +1789,8 @@
       "districtCode": "544",
       "census2011UndividedDistrict": "Visakhapatnam",
       "census2011UndividedPopulation": 4290589,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Visakhapatnam total (42,90,589).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Visakhapatnam Urban Agglomeration",
@@ -1844,7 +1844,7 @@
     },
     {
       "name": "Anakapalli",
-      "population": null,
+      "population": 1726998,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -2216,8 +2216,8 @@
       "districtCode": "544",
       "census2011UndividedDistrict": "Visakhapatnam",
       "census2011UndividedPopulation": 4290589,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Visakhapatnam total (42,90,589).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Visakhapatnam Urban Agglomeration",
@@ -2271,7 +2271,7 @@
     },
     {
       "name": "Kakinada",
-      "population": null,
+      "population": 2092374,
       "coastal": true,
       "geometry": {
         "type": "MultiPolygon",
@@ -3009,8 +3009,8 @@
       "districtCode": "545",
       "census2011UndividedDistrict": "East Godavari",
       "census2011UndividedPopulation": 5154296,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 East Godavari total (51,54,296).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Kakinada Urban",
@@ -3071,7 +3071,7 @@
     },
     {
       "name": "Dr. B.R. Ambedkar Konaseema",
-      "population": null,
+      "population": 1719093,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -3443,8 +3443,8 @@
       "districtCode": "545",
       "census2011UndividedDistrict": "East Godavari",
       "census2011UndividedPopulation": 5154296,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 East Godavari total (51,54,296).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Kakinada Urban",
@@ -3505,7 +3505,7 @@
     },
     {
       "name": "West Godavari",
-      "population": null,
+      "population": 1779935,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -3877,8 +3877,8 @@
       "districtCode": "546",
       "census2011UndividedDistrict": "West Godavari",
       "census2011UndividedPopulation": 3936966,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 West Godavari total (39,36,966).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Eluru Urban",
@@ -3932,7 +3932,7 @@
     },
     {
       "name": "Krishna",
-      "population": null,
+      "population": 1735079,
       "coastal": true,
       "geometry": {
         "type": "MultiPolygon",
@@ -5034,8 +5034,8 @@
       "districtCode": "547",
       "census2011UndividedDistrict": "Krishna",
       "census2011UndividedPopulation": 4517398,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Krishna total (45,17,398).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Vijayawada Urban Agglomeration",
@@ -5095,7 +5095,7 @@
     },
     {
       "name": "Bapatla",
-      "population": null,
+      "population": 1586918,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -5467,8 +5467,8 @@
       "districtCode": "548",
       "census2011UndividedDistrict": "Guntur",
       "census2011UndividedPopulation": 4887813,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Guntur total (48,87,813).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Guntur Urban",
@@ -5529,7 +5529,7 @@
     },
     {
       "name": "Prakasam",
-      "population": 3397448,
+      "population": 2288026,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -5907,8 +5907,8 @@
         "lat": 15.5057,
         "lng": 80.0499
       },
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Ongole Urban",
@@ -5962,7 +5962,7 @@
     },
     {
       "name": "Sri Potti Sriramulu Nellore",
-      "population": 2963557,
+      "population": 2469712,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -6340,8 +6340,8 @@
         "lat": 14.4426,
         "lng": 79.9865
       },
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Nellore Urban",
@@ -6401,7 +6401,7 @@
     },
     {
       "name": "Tirupati",
-      "population": null,
+      "population": 2196984,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -6773,8 +6773,8 @@
       "districtCode": "554",
       "census2011UndividedDistrict": "Chittoor",
       "census2011UndividedPopulation": 4174064,
-      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
-      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Chittoor total (41,74,064).",
+      "populationSource": "Census of India 2011, recalculated for 2023 boundaries, via citypopulation.de/en/india/admin/28__andhra_pradesh/",
+      "populationNote": "Whole-district total (not people inside a hazard zone).",
       "keyCenters": [
         {
           "name": "Tirupati Urban Agglomeration",

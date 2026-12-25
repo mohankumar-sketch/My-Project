@@ -139,6 +139,7 @@ export function evaluatePointHazard({
   effectivePrecip = null,
   elevationM = null,
   windSpeed10m = null,
+  precipIntervalSec = null,
   dataTimestamp = null,
 } = {}) {
   const cyclone = classifyCyclone({ effectiveGust, effectivePressure });
@@ -187,6 +188,7 @@ export function evaluatePointHazard({
       effectiveGust: toNullableNumber(effectiveGust),
       effectivePressure: toNullableNumber(effectivePressure),
       effectivePrecip: toNullableNumber(effectivePrecip),
+      precipIntervalSec: toNullableNumber(precipIntervalSec),
       elevationM: toNullableNumber(elevationM),
     },
     thresholdsHit,
@@ -206,6 +208,7 @@ export function extractEffectiveValues(location, fallbackTimestamp = null) {
     effectiveGust: toNullableNumber(current?.windGusts10m),
     effectivePressure: pressure,
     effectivePrecip: toNullableNumber(current?.precipitation),
+    precipIntervalSec: toNullableNumber(current?.intervalSec),
     elevationM: toNullableNumber(location?.elevation),
     dataTimestamp:
       typeof current?.time === "string"

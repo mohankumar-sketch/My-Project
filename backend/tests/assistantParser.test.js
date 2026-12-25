@@ -158,4 +158,148 @@ describe("assistantParser (Phase 1)", () => {
     assert.equal(res.intent, INTENTS.UNRELATED);
     assert.equal(res.urgency, "low");
   });
+
+  it("classifies all 6 AlertX AI menu commands accurately", () => {
+    assert.equal(
+      parseUserMessage("Find nearest shelter", { placeDictionary: dictionary }).intent,
+      INTENTS.FIND_SHELTER
+    );
+    assert.equal(
+      parseUserMessage("Another shelter", { placeDictionary: dictionary }).intent,
+      INTENTS.ANOTHER_SHELTER
+    );
+    assert.equal(
+      parseUserMessage("Show route", { placeDictionary: dictionary }).intent,
+      INTENTS.SHOW_ROUTE
+    );
+    assert.equal(
+      parseUserMessage("Check hazard here", { placeDictionary: dictionary }).intent,
+      INTENTS.CHECK_HAZARD
+    );
+    const emergency = parseUserMessage("Emergency help", { placeDictionary: dictionary });
+    assert.equal(emergency.intent, INTENTS.EMERGENCY);
+    assert.equal(emergency.urgency, "critical");
+    assert.equal(
+      parseUserMessage("What can you do?", { placeDictionary: dictionary }).intent,
+      INTENTS.CAPABILITIES
+    );
+  });
+
+  it("supports fixed command IDs and lets emergency terms take priority", () => {
+    assert.equal(
+      parseUserMessage("random text", { command: "emergency", placeDictionary: dictionary }).intent,
+      INTENTS.EMERGENCY
+    );
+    assert.equal(
+      parseUserMessage("random text", { command: "check_hazard", placeDictionary: dictionary }).intent,
+      INTENTS.CHECK_HAZARD
+    );
+    assert.equal(
+      parseUserMessage("random text", { command: "find_shelter", placeDictionary: dictionary }).intent,
+      INTENTS.FIND_SHELTER
+    );
+    assert.equal(
+      parseUserMessage("random text", { command: "another_shelter", placeDictionary: dictionary }).intent,
+      INTENTS.ANOTHER_SHELTER
+    );
+    assert.equal(
+      parseUserMessage("random text", { command: "show_route", placeDictionary: dictionary }).intent,
+      INTENTS.SHOW_ROUTE
+    );
+    assert.equal(
+      parseUserMessage("random text", { command: "help", placeDictionary: dictionary }).intent,
+      INTENTS.CAPABILITIES
+    );
+    assert.equal(
+      parseUserMessage("SOS!!!", { command: "help", placeDictionary: dictionary }).intent,
+      INTENTS.EMERGENCY
+    );
+  });
+
+  it("matches all 11 new typed rules ignoring capitals and extra punctuation", () => {
+    // 1. Emergency phrases
+    for (const msg of ["help me", "SOS!!!", "SAVE ME??", "trapped"]) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.equal(r.intent, INTENTS.EMERGENCY, msg);
+      assert.equal(r.urgency, "critical", msg);
+    }
+
+    // 2. Medical emergency phrases
+    for (const msg of ["INJURED!", "Need ambulance!!", "bleeding badly"]) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.equal(r.intent, INTENTS.EMERGENCY, msg);
+      assert.equal(r.needsAmbulance, true, msg);
+    }
+
+    // 3. Hazard check phrases
+    for (const msg of ["IS IT SAFE???", "any flood here?", "CYCLONE WARNING!"]) {
+      assert.equal(
+        parseUserMessage(msg, { placeDictionary: dictionary }).intent,
+        INTENTS.CHECK_HAZARD,
+        msg
+      );
+    }
+
+    // 4. Weather info phrases
+    for (const [msg, expectedField] of [
+      ["rain?", "rain"],
+      ["WIND!!", "wind"],
+      ["pressure", "pressure"],
+      ["ELEVATION??", "elevation"],
+    ]) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.equal(r.intent, INTENTS.WEATHER_INFO, msg);
+      assert.ok(r.weatherFields.includes(expectedField), msg);
+    }
+
+    // 5. Route phrases
+    for (const msg of ["route", "DIRECTIONS!", "how to reach?"]) {
+      assert.equal(
+        parseUserMessage(msg, { placeDictionary: dictionary }).intent,
+        INTENTS.SHOW_ROUTE,
+        msg
+      );
+    }
+
+    // 6. Another / blocked phrases
+    for (const msg of ["another", "NEXT!", "road blocked?"]) {
+      assert.equal(
+        parseUserMessage(msg, { placeDictionary: dictionary }).intent,
+        INTENTS.ANOTHER_SHELTER,
+        msg
+      );
+    }
+
+    // 7. What to carry
+    assert.equal(
+      parseUserMessage("WHAT TO CARRY??", { placeDictionary: dictionary }).intent,
+      INTENTS.PREP_KIT
+    );
+
+    // 8. Safety guidance topics
+    assert.equal(
+      parseUserMessage("before flood!", { placeDictionary: dictionary }).safetyTopic,
+      "before_flood"
+    );
+    assert.equal(
+      parseUserMessage("DURING CYCLONE??", { placeDictionary: dictionary }).safetyTopic,
+      "during_cyclone"
+    );
+    assert.equal(
+      parseUserMessage("after flood.", { placeDictionary: dictionary }).safetyTopic,
+      "after_flood"
+    );
+
+    // 9. Special needs
+    for (const msg of ["cannot walk", "elderly", "child", "pregnant"]) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.ok(r.specialNeeds.length > 0, msg);
+      assert.equal(r.urgency, "high", msg);
+    }
+
+    // 10. hi / thanks / bye
+    assert.equal(parseUserMessage("HI!!!", { placeDictionary: dictionary }).intent, INTENTS.GREETING);
+    assert.equal(parseUserMessage("THANKS!", { placeDictionary: dictionary }).intent, INTENTS.THANKS);
+    assert.equal(parseUserMessage("bye!!", { placeDictionary: dictionary }).intent, INTENTS.BYE);
+  });
 });

@@ -293,10 +293,75 @@ function isGpsInsideDistrict(position, districtName, censusDistricts = []) {
   return pointInGeometry(position.longitude, position.latitude, dist.geometry);
 }
 
+const NDMA_SAFETY_GUIDES = Object.freeze({
+  before_flood: {
+    title: "Before a flood (NDMA guidance)",
+    points: [
+      "Keep important documents, medicines, and valuables in a waterproof bag on higher ground.",
+      "Keep an emergency kit ready with water, dry food, torch, spare batteries, and phone charger.",
+      "Identify your nearest relief shelter and evacuation route early.",
+      "Turn off electricity and gas mains before water enters if advised by authorities.",
+    ],
+  },
+  during_cyclone: {
+    title: "During a cyclone (NDMA guidance)",
+    points: [
+      "Stay indoors away from windows and glass doors; switch off electrical mains if power fluctuates.",
+      "Do not step outside during the calm eye of the cyclone — strong winds can return suddenly.",
+      "Listen to official IMD/APSDMA alerts and keep your phone charged.",
+      "Evacuate promptly if ordered, and call 112 if stranded or in danger.",
+    ],
+  },
+  after_flood: {
+    title: "After a flood (NDMA guidance)",
+    points: [
+      "Do not walk or drive through floodwater; watch for downed power lines and open drains.",
+      "Drink only boiled, chlorinated, or bottled water; discard food touched by floodwater.",
+      "Stay clear of damaged buildings and check carefully for snakes or hazards.",
+      "Wait for official clearance before returning home, and call 112 or 108 if injured.",
+    ],
+  },
+  during_flood: {
+    title: "During a flood (NDMA guidance)",
+    points: [
+      "Move immediately to higher ground or a designated shelter when water rises.",
+      "Avoid walking, swimming, or driving through moving floodwater.",
+      "Disconnect electrical appliances and keep away from wet wires or poles.",
+      "Call 112 if trapped or needing rescue.",
+    ],
+  },
+  before_cyclone: {
+    title: "Before a cyclone (NDMA guidance)",
+    points: [
+      "Follow official IMD/APSDMA warnings and identify your nearest cyclone shelter.",
+      "Secure loose objects outside, clear drains, and charge phones and power banks.",
+      "Pack water, dry food, medicines, torch, and ID documents in a waterproof bag.",
+      "Evacuate early if authorities issue a warning for your area.",
+    ],
+  },
+  after_cyclone: {
+    title: "After a cyclone (NDMA guidance)",
+    points: [
+      "Stay away from fallen power lines, broken trees, and damaged structures.",
+      "Drink boiled or bottled water and follow local health advisories.",
+      "Watch for flooding and debris before travelling on roads.",
+      "Call 112 for rescue or 108 for medical emergencies.",
+    ],
+  },
+});
+
+function formatElevationM(val) {
+  if (!isFiniteNumber(val)) return "Unavailable";
+  const rounded = Number.isInteger(val) ? val : Number(val.toFixed(1));
+  return `${Object.is(rounded, -0) ? 0 : rounded} m`;
+}
+
 export async function planAssistantResponse({
   message = "",
+  command = null,
   position = null,
   excludedShelterIds = [],
+  lastShelterId = null,
   weatherEntry = null,
   censusData = null,
   sheltersGeoJson = null,
@@ -331,7 +396,7 @@ export async function planAssistantResponse({
 
   // Step 1: Parse message using Phase 1 parser
   steps.push("Understanding message");
-  const parsed = parseUserMessage(message, { placeDictionary });
+  const parsed = parseUserMessage(message, { placeDictionary, command });
 
   const hasValidGps =
     Boolean(position) &&
@@ -339,11 +404,18 @@ export async function planAssistantResponse({
     isFiniteNumber(position.longitude);
 
   const emergencyPrefix = parsed.intent === INTENTS.EMERGENCY;
+  const emergencyHeader = parsed.needsAmbulance
+    ? "Call 112 now. For an ambulance, call 108."
+    : "Call 112 now.";
   const hasSpecialNeeds = parsed.specialNeeds.length > 0;
 
   if (emergencyPrefix) {
-    replyParts.push("Call 112 now.");
-    warnings.push("Emergency detected: call 112 immediately for rescue assistance.");
+    replyParts.push(emergencyHeader);
+    warnings.push(
+      parsed.needsAmbulance
+        ? "Medical emergency detected: call 112 now, and 108 for an ambulance."
+        : "Emergency detected: call 112 immediately for rescue assistance."
+    );
   }
 
   if (hasSpecialNeeds) {
@@ -367,13 +439,14 @@ export async function planAssistantResponse({
     hazardStatus: "unavailable",
     hazardDataTimestamp: weatherEntry?.fetchedAt ?? null,
     needsClarification: false,
+    showMenu: false,
     ...overrides,
   });
 
   // R2: Empty or greeting
   if (parsed.intent === INTENTS.GREETING) {
     replyParts.push(
-      "I am AlertX AI. I can help you find flood or cyclone shelters in Andhra Pradesh, check live hazard zones, and get a road route. Tell me your district/town or allow location access."
+      "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In an emergency, call 112."
     );
     if (hasSpecialNeeds) {
       replyParts.push(warnings[warnings.length - 1]);
@@ -381,12 +454,74 @@ export async function planAssistantResponse({
     return baseResponse();
   }
 
-  // R3: Unrelated
-  if (parsed.intent === INTENTS.UNRELATED) {
+  if (parsed.intent === INTENTS.THANKS) {
     replyParts.push(
-      "I only help with flood and cyclone shelters and road routes in Andhra Pradesh."
+      "You're welcome. Tap Menu anytime for shelters, routes, or hazard checks. In an emergency, call 112."
     );
     return baseResponse();
+  }
+
+  if (parsed.intent === INTENTS.BYE) {
+    replyParts.push("Take care and follow official alerts. In an emergency, call 112.");
+    return baseResponse();
+  }
+
+  // Rule 7: What to carry
+  if (parsed.intent === INTENTS.PREP_KIT) {
+    replyParts.push(
+      [
+        "**What to carry**",
+        "• Water (drinking water for 2–3 days)",
+        "• Food (dry, non-perishable food)",
+        "• Medicines and basic first-aid items",
+        "• Phone and charger / power bank",
+        "• Torch with spare batteries",
+        "• ID documents (in a waterproof pouch)",
+      ].join("\n")
+    );
+    if (hasSpecialNeeds) {
+      replyParts.push(warnings[warnings.length - 1]);
+    }
+    return baseResponse();
+  }
+
+  // Rule 8: Official NDMA safety guidance
+  if (parsed.intent === INTENTS.SAFETY_GUIDE) {
+    const guide =
+      NDMA_SAFETY_GUIDES[parsed.safetyTopic] || NDMA_SAFETY_GUIDES.before_flood;
+    replyParts.push(
+      [`**${guide.title}**`, ...guide.points.map((pt) => `• ${pt}`)].join("\n")
+    );
+    if (hasSpecialNeeds) {
+      replyParts.push(warnings[warnings.length - 1]);
+    }
+    return baseResponse();
+  }
+
+  // Capabilities ("What can you do?")
+  if (parsed.intent === INTENTS.CAPABILITIES) {
+    replyParts.push(
+      [
+        "**What I can do**",
+        "• Find nearest shelter — checks live hazard zones and finds a road route.",
+        "• Another shelter — skips previously shown shelters and finds the next valid one.",
+        "• Show route — draws the route to the last recommended shelter (or finds the nearest first).",
+        "• Check hazard here — shows the hazard zone and last updated time.",
+        "• Emergency help — shows \"Call 112 now\" right away, even offline.",
+      ].join("\n")
+    );
+    if (hasSpecialNeeds) {
+      replyParts.push(warnings[warnings.length - 1]);
+    }
+    return baseResponse();
+  }
+
+  // Rule 11: Unclear message -> show the command menu instead of only refusing
+  if (parsed.intent === INTENTS.UNRELATED) {
+    replyParts.push(
+      "I didn't understand that. Tap a command in the Menu below to get started, or type your town name."
+    );
+    return baseResponse({ showMenu: true });
   }
 
   // R4: Unsupported disaster (fire / earthquake)
@@ -470,22 +605,138 @@ export async function planAssistantResponse({
 
   const redFeatures = extractZoneFeatures(hazardOutput, "RED");
   const orangeFeatures = extractZoneFeatures(hazardOutput, "ORANGE");
+  const greenFeatures = extractZoneFeatures(hazardOutput, "GREEN");
 
   const originInRed = pointInAnyFeature(origin.latitude, origin.longitude, redFeatures);
   const originInOrange = pointInAnyFeature(origin.latitude, origin.longitude, orangeFeatures);
+  const originInGreen = pointInAnyFeature(origin.latitude, origin.longitude, greenFeatures);
   if (originInRed) {
     warnings.push("Your current area is inside a RED hazard zone — call 112 if you cannot evacuate safely.");
   } else if (originInOrange) {
     warnings.push("Your current area is inside an ORANGE alert zone — prepare to evacuate carefully.");
   }
 
+  // Rule 4: Weather values (rain, wind, pressure, elevation) from live hazard telemetry
+  if (parsed.intent === INTENTS.WEATHER_INFO) {
+    const evalPoints = Array.isArray(hazardOutput?.outputs?.points)
+      ? hazardOutput.outputs.points
+      : [];
+    let nearest = null;
+    let nearestDist = Infinity;
+    for (const pt of evalPoints) {
+      if (!isFiniteNumber(pt?.latitude) || !isFiniteNumber(pt?.longitude)) continue;
+      const d = haversineKm(origin.latitude, origin.longitude, pt.latitude, pt.longitude);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearest = pt;
+      }
+    }
+    const vals =
+      freshness.status !== "unavailable" && nearest && nearestDist <= 50
+        ? nearest.triggeringValues ?? {}
+        : {};
+    const fields =
+      parsed.weatherFields.length > 0
+        ? parsed.weatherFields
+        : ["rain", "wind", "pressure", "elevation"];
+    const lines = ["**Current live readings**"];
+    if (fields.includes("rain")) {
+      const p = vals.effectivePrecip;
+      lines.push(
+        `• Rain: ${isFiniteNumber(p) ? `${p.toFixed(1)} mm` : "Unavailable"}`
+      );
+    }
+    if (fields.includes("wind")) {
+      const w = vals.windSpeed10m;
+      lines.push(
+        `• Wind: ${isFiniteNumber(w) ? `${w.toFixed(1)} km/h` : "Unavailable"}`
+      );
+    }
+    if (fields.includes("pressure")) {
+      const pr = vals.effectivePressure;
+      lines.push(
+        `• Pressure: ${isFiniteNumber(pr) ? `${pr.toFixed(1)} hPa` : "Unavailable"}`
+      );
+    }
+    if (fields.includes("elevation")) {
+      lines.push(`• Elevation: ${formatElevationM(vals.elevationM)}`);
+    }
+    lines.push(`• Last updated: ${freshness.fetchedAt ?? "Unavailable"}`);
+
+    replyParts.length = 0;
+    replyParts.push(lines.join("\n"));
+
+    return baseResponse({
+      hazardStatus: freshness.status,
+      hazardDataTimestamp: freshness.fetchedAt,
+    });
+  }
+
+  // Check hazard here: report zone and last updated time directly (never claim an area is "safe").
+  if (parsed.intent === INTENTS.CHECK_HAZARD) {
+    const zoneLabel =
+      freshness.status === "unavailable"
+        ? "Unknown"
+        : originInRed
+          ? "RED"
+          : originInOrange
+            ? "ORANGE"
+            : originInGreen
+              ? "GREEN"
+              : "Unknown";
+    const updatedText = freshness.fetchedAt ?? "Unavailable";
+    const hazardWarnings = [];
+    if (zoneLabel === "Unknown") {
+      hazardWarnings.push("Hazard data is missing or unavailable. Do not rely on this as an all-clear.");
+    } else if (freshness.ageWarning) {
+      hazardWarnings.push(freshness.ageWarning);
+    }
+    if (zoneLabel === "RED") {
+      hazardWarnings.push("Your current area is inside a RED hazard zone — evacuate if possible or call 112.");
+    } else if (zoneLabel === "ORANGE") {
+      hazardWarnings.push("Your current area is inside an ORANGE alert zone — stay ready to evacuate.");
+    } else if (zoneLabel === "GREEN") {
+      hazardWarnings.push("Conditions can change quickly — follow official IMD/APSDMA updates.");
+    }
+
+    const nextStep =
+      zoneLabel === "RED"
+        ? "Call 112 if you need rescue, or tap Menu → Find nearest shelter."
+        : zoneLabel === "ORANGE"
+          ? "Tap Menu → Find nearest shelter to review your route."
+          : zoneLabel === "Unknown"
+            ? "Retry when online and follow official alerts."
+            : "Stay alert to official weather updates.";
+
+    const lines = [
+      "**Hazard status**",
+      `• Zone: ${zoneLabel}`,
+      `• Last updated: ${updatedText}`,
+    ];
+    if (hazardWarnings.length > 0) {
+      lines.push("**Warning**", ...hazardWarnings.map((w) => `• ${w}`));
+    }
+    lines.push("**Next step**", `• ${nextStep}`);
+
+    replyParts.length = 0;
+    replyParts.push(lines.join("\n"));
+
+    return baseResponse({
+      hazardZone: zoneLabel,
+      hazardStatus: zoneLabel === "Unknown" ? "unavailable" : freshness.status,
+      hazardDataTimestamp: freshness.fetchedAt,
+    });
+  }
+
   // Filter shelters: exclude already-shown IDs (R20) and shelters inside RED zones (R12)
   steps.push("Finding nearby shelters");
   emitStep("shelters", "Screening shelters against hazard zones...", "running");
   const excludedSet = new Set(
-    (Array.isArray(excludedShelterIds) ? excludedShelterIds : [])
-      .filter((id) => typeof id === "string" && id.trim() !== "")
-      .map((id) => id.trim().toLowerCase())
+    parsed.intent === INTENTS.SHOW_ROUTE
+      ? []
+      : (Array.isArray(excludedShelterIds) ? excludedShelterIds : [])
+          .filter((id) => typeof id === "string" && id.trim() !== "")
+          .map((id) => id.trim().toLowerCase())
   );
 
   // In emergency replies, restrict recommendations strictly to the real OpenStreetMap shelters.
@@ -529,6 +780,20 @@ export async function planAssistantResponse({
       straightLineKm,
       inOrangeZone,
     });
+  }
+
+  // For "Show route", prioritize the last recommended shelter if it is still eligible.
+  const normalizedLastId =
+    typeof lastShelterId === "string" && lastShelterId.trim() !== ""
+      ? lastShelterId.trim().toLowerCase()
+      : null;
+  let preferredLastShelter = null;
+  if (parsed.intent === INTENTS.SHOW_ROUTE && normalizedLastId) {
+    preferredLastShelter =
+      candidates.find((s) => s.id && s.id.toLowerCase() === normalizedLastId) ?? null;
+    if (!preferredLastShelter) {
+      warnings.push("Last recommended shelter is unavailable or inside a RED zone — finding the nearest shelter instead.");
+    }
   }
 
   if (excludedRedCount > 0) {
@@ -653,14 +918,21 @@ export async function planAssistantResponse({
     }
   };
 
-  // Phase 2 #5: Try the 3 nearest first.
-  const firstBatch = candidates.slice(0, INITIAL_ROUTE_BATCH);
+  // Phase 2 #5: Try the preferred last shelter first (for "Show route"), or the 3 nearest first.
+  const firstBatch = preferredLastShelter
+    ? [preferredLastShelter]
+    : candidates.slice(0, INITIAL_ROUTE_BATCH);
   await evaluateBatch(firstBatch);
 
-  // Phase 2 #6: If none of the 3 worked, try the remaining shelters.
-  if (validClearRoutes.length === 0 && validOrangeRoutes.length === 0 && candidates.length > INITIAL_ROUTE_BATCH) {
-    steps.push("Trying additional shelters");
-    await evaluateBatch(candidates.slice(INITIAL_ROUTE_BATCH));
+  // Phase 2 #6: If none of the initial batch worked, try the remaining shelters.
+  if (validClearRoutes.length === 0 && validOrangeRoutes.length === 0) {
+    const rest = preferredLastShelter
+      ? candidates.filter((c) => c.id !== preferredLastShelter.id)
+      : candidates.slice(INITIAL_ROUTE_BATCH);
+    if (rest.length > 0) {
+      steps.push("Trying additional shelters");
+      await evaluateBatch(rest);
+    }
   }
 
   validClearRoutes.sort((a, b) => a.route.distanceKm - b.route.distanceKm);
@@ -690,7 +962,14 @@ export async function planAssistantResponse({
       "warning",
       "Routing unavailable — straight-line fallback"
     );
-    const sortedFallback = [...candidates].sort((a, b) => a.straightLineKm - b.straightLineKm);
+    const sortedFallback = preferredLastShelter
+      ? [
+          preferredLastShelter,
+          ...candidates
+            .filter((c) => c.id !== preferredLastShelter.id)
+            .sort((a, b) => a.straightLineKm - b.straightLineKm),
+        ]
+      : [...candidates].sort((a, b) => a.straightLineKm - b.straightLineKm);
     const chosen = {
       ...sortedFallback[0],
       distanceKm: sortedFallback[0].straightLineKm,
@@ -740,7 +1019,7 @@ export async function planAssistantResponse({
         : "Check road conditions and call 112 if unsafe.";
 
     const bulletReply = buildBulletReply({
-      prefixLine: emergencyPrefix ? "Call 112 now." : null,
+      prefixLine: emergencyPrefix ? emergencyHeader : null,
       shelter: chosen,
       distanceText: `${chosen.straightLineKm} km straight-line (not a road route)`,
       etaText: null,
@@ -817,7 +1096,7 @@ export async function planAssistantResponse({
         : "Follow the highlighted road route and confirm shelter status locally.";
 
   const bulletReply = buildBulletReply({
-    prefixLine: emergencyPrefix ? "Call 112 now." : null,
+    prefixLine: emergencyPrefix ? emergencyHeader : null,
     shelter: best.shelter,
     distanceText: `${best.route.distanceKm} km by road`,
     etaText,

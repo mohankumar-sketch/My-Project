@@ -8,7 +8,26 @@ import {
   ChevronRight,
   ChevronDown,
   Sparkles,
+  Menu,
+  MapPin,
+  RefreshCw,
+  Route,
+  ShieldAlert,
+  PhoneCall,
+  HelpCircle,
 } from "lucide-react";
+
+export const AI_WELCOME_NOTE =
+  "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In an emergency, call 112.";
+
+export const AI_MENU_COMMANDS = Object.freeze([
+  { id: "find_shelter", label: "Find nearest shelter", Icon: MapPin },
+  { id: "another_shelter", label: "Another shelter", Icon: RefreshCw },
+  { id: "show_route", label: "Show route", Icon: Route },
+  { id: "check_hazard", label: "Check hazard here", Icon: ShieldAlert },
+  { id: "emergency", label: "Emergency help", Icon: PhoneCall, isEmergency: true },
+  { id: "help", label: "What can you do?", Icon: HelpCircle },
+]);
 
 function ProgressStepRow({ step }) {
   return (
@@ -97,23 +116,60 @@ export default function AlertxAiPanel({
   liveSteps = [],
   loading = false,
   error = null,
+  menuOpenSignal = 0,
   onSendMessage,
   onOpenShelterList,
   onClose,
 }) {
   const [input, setInput] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [openStepsByMsg, setOpenStepsByMsg] = useState({});
   const endRef = useRef(null);
+  const composerRef = useRef(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
   }, [messages, liveSteps, loading, error]);
 
-  function submitText(text) {
+  useEffect(() => {
+    if (menuOpenSignal > 0) {
+      setMenuOpen(true);
+    }
+  }, [menuOpenSignal]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    function handleOutsidePointer(event) {
+      if (composerRef.current && !composerRef.current.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handleOutsidePointer);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointer);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
+
+  function submitText(text, { command = null, allowWhileLoading = false } = {}) {
     const clean = String(text || "").trim();
-    if (!clean || loading) return;
-    onSendMessage?.(clean);
+    if ((!clean && !command) || (loading && !allowWhileLoading)) return;
+    onSendMessage?.(clean, { command });
     setInput("");
+  }
+
+  function handleCommandTap(cmd) {
+    setMenuOpen(false);
+    submitText(cmd.label, {
+      command: cmd.id,
+      allowWhileLoading: Boolean(cmd.isEmergency),
+    });
   }
 
   function handleSubmit(e) {
@@ -146,31 +202,9 @@ export default function AlertxAiPanel({
         </button>
       </div>
 
-      <div className="ds-ai-quick-row">
-        <button
-          type="button"
-          className="ds-ai-quick-btn"
-          disabled={loading}
-          onClick={() => submitText("Find nearest shelter")}
-        >
-          Find nearest shelter
-        </button>
-        <button
-          type="button"
-          className="ds-ai-quick-btn"
-          disabled={loading}
-          onClick={() => submitText("Another shelter")}
-        >
-          Another shelter
-        </button>
-      </div>
-
       <div className="ds-ai-messages">
         {messages.length === 0 && !loading && !error && (
-          <p className="ds-ai-empty">
-            Ask for a flood or cyclone shelter, mention a district or town, or
-            tap a quick button above. No AI key required.
-          </p>
+          <p className="ds-ai-empty">{AI_WELCOME_NOTE}</p>
         )}
 
         {messages.map((msg) => {
@@ -258,29 +292,76 @@ export default function AlertxAiPanel({
         <div ref={endRef} />
       </div>
 
-      <form className="ds-ai-form" onSubmit={handleSubmit}>
-        <input
-          type="text"
-          className="ds-ai-input"
-          placeholder="Type a message or town..."
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          disabled={loading}
-          aria-label="Message AlertX AI"
-        />
-        <button
-          type="submit"
-          className="ds-ai-send"
-          disabled={loading || input.trim() === ""}
-          aria-label="Send message"
-        >
-          {loading ? (
-            <Loader2 size={16} strokeWidth={2} className="ds-spin" aria-hidden="true" />
-          ) : (
-            <Send size={16} strokeWidth={2} aria-hidden="true" />
-          )}
-        </button>
-      </form>
+      <div className="ds-ai-composer" ref={composerRef}>
+        {menuOpen && (
+          <div
+            className="ds-ai-command-menu"
+            role="menu"
+            aria-label="AlertX AI commands"
+          >
+            {AI_MENU_COMMANDS.map((cmd) => {
+              const Icon = cmd.Icon;
+              const disabled = loading && !cmd.isEmergency;
+              return (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  role="menuitem"
+                  className={`ds-ai-command-item ${
+                    cmd.isEmergency ? "ds-ai-command-item--emergency" : ""
+                  }`}
+                  disabled={disabled}
+                  onClick={() => handleCommandTap(cmd)}
+                >
+                  <Icon
+                    size={16}
+                    strokeWidth={2}
+                    className="ds-ai-command-icon"
+                    aria-hidden="true"
+                  />
+                  <span>{cmd.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <form className="ds-ai-form" onSubmit={handleSubmit}>
+          <button
+            type="button"
+            className={`ds-ai-menu-btn ${menuOpen ? "open" : ""}`}
+            aria-label="Menu"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <Menu size={15} strokeWidth={2.2} aria-hidden="true" />
+            <span>Menu</span>
+          </button>
+
+          <input
+            type="text"
+            className="ds-ai-input"
+            placeholder="Type a message or town..."
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={loading}
+            aria-label="Message AlertX AI"
+          />
+          <button
+            type="submit"
+            className="ds-ai-send"
+            disabled={loading || input.trim() === ""}
+            aria-label="Send message"
+          >
+            {loading ? (
+              <Loader2 size={16} strokeWidth={2} className="ds-spin" aria-hidden="true" />
+            ) : (
+              <Send size={16} strokeWidth={2} aria-hidden="true" />
+            )}
+          </button>
+        </form>
+      </div>
     </section>
   );
 }

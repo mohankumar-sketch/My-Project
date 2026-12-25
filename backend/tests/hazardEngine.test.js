@@ -111,6 +111,7 @@ describe("evaluatePointHazard", () => {
       effectiveGust: 100,
       effectivePressure: 1005,
       effectivePrecip: 0,
+      precipIntervalSec: null,
       elevationM: 10,
     });
     assert.deepEqual(red.thresholdsHit, ["gust >= 95 km/h"]);

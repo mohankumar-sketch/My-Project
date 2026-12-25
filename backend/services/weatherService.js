@@ -39,6 +39,7 @@ function normalizeLocationPayload(payload, point) {
     current: current
       ? {
           time: typeof current.time === "string" ? current.time : null,
+          intervalSec: toNullableNumber(current.interval),
           windSpeed10m: toNullableNumber(current.wind_speed_10m),
           windGusts10m: toNullableNumber(current.wind_gusts_10m),
           precipitation: toNullableNumber(current.precipitation),

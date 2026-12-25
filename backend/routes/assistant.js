@@ -13,7 +13,7 @@ import {
   fetchOsrmRoadRoute,
   planAssistantResponse,
 } from "../services/assistantService.js";
-import { MAX_MESSAGE_LENGTH } from "../services/assistantParser.js";
+import { ALLOWED_COMMANDS, MAX_MESSAGE_LENGTH } from "../services/assistantParser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SHELTERS_PATH = path.resolve(
@@ -85,10 +85,38 @@ export function createAssistantRouter({
       return res.status(400).json({ error: "Request body must be a JSON object." });
     }
 
-    const { message = "", position = null, excludedShelterIds = [] } = body;
+    const {
+      message = "",
+      command = null,
+      position = null,
+      excludedShelterIds = [],
+      lastShelterId = null,
+    } = body;
     if (typeof message !== "string") {
       return res.status(400).json({ error: "message must be a string." });
     }
+
+    let cleanCommand = null;
+    if (command !== null && command !== undefined) {
+      if (typeof command !== "string") {
+        return res.status(400).json({ error: "command must be a string or null." });
+      }
+      const lowerCmd = command.trim().toLowerCase();
+      if (lowerCmd !== "" && !ALLOWED_COMMANDS.includes(lowerCmd)) {
+        return res.status(400).json({
+          error: `command must be one of: ${ALLOWED_COMMANDS.join(", ")}.`,
+        });
+      }
+      cleanCommand = lowerCmd === "" ? null : lowerCmd;
+    }
+
+    if (lastShelterId !== null && lastShelterId !== undefined && typeof lastShelterId !== "string") {
+      return res.status(400).json({ error: "lastShelterId must be a string or null." });
+    }
+    const cleanLastShelterId =
+      typeof lastShelterId === "string" && lastShelterId.trim() !== ""
+        ? lastShelterId.trim()
+        : null;
 
     const posCheck = validatePosition(position);
     if (!posCheck.ok) {
@@ -125,8 +153,10 @@ export function createAssistantRouter({
       const sheltersGeoJson = await loadShelters();
       const result = await planAssistantResponse({
         message: message.slice(0, MAX_MESSAGE_LENGTH),
+        command: cleanCommand,
         position: posCheck.value,
         excludedShelterIds: cleanExcluded,
+        lastShelterId: cleanLastShelterId,
         weatherEntry: getWeatherEntry(),
         censusData: getCensusEntry()?.value ?? null,
         sheltersGeoJson,
