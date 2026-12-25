@@ -80,7 +80,7 @@ describe("GET /api/shelters", () => {
     }
   });
 
-  it("serves real bundled ap_shelters.json via default loader", async () => {
+  it("serves all 23 loaded shelters from bundled ap_shelters.json", async () => {
     const srv = await startTestServer(
       createSheltersRouter({
         getCensusEntry: () => ({ value: { districts: [] }, fetchedAt: null }),
@@ -91,8 +91,9 @@ describe("GET /api/shelters", () => {
       assert.equal(res.status, 200);
       const body = await res.json();
       assert.equal(body.type, "FeatureCollection");
-      assert.ok(body.metadata.count >= 1);
+      assert.equal(body.metadata.count, 23);
       assert.match(body.metadata.source, /OpenStreetMap/i);
+      assert.ok(body.features.every((f) => f.properties.verificationStatus === "unverified"));
       assert.ok(body.metadata.lastUpdated);
     } finally {
       await srv.close();

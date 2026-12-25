@@ -273,6 +273,10 @@ CMD ["node", "server.js"]
 
 ---
 
+## AlertX AI
+
+AlertX includes a rule-based decision-support assistant (`POST /api/assistant/chat`) that requires **no LLM and no API key**. It parses user messages (`emergency`, `unsupported_disaster`, `another_shelter`, `find_shelter`, `greeting`, `unrelated`), checks live hazard zones from Open-Meteo, uses all **23** loaded shelters in `ap_shelters.json` (`6` real OpenStreetMap + `17` labeled illustrative prototype records, all marked `unverified` / `unknown`), excludes shelters inside `RED` zones, prefers clear shelters over `ORANGE` zones, compares live OSRM road routes (`8 s` timeout), streams live progress steps (`"Finding your location..."`, `"Checking hazard zones..."`, `"Screening shelters against hazard zones..."`, `"Comparing road routes to shelters..."`), and draws the chosen route directly on the map.
+
 ## Known Data Gaps
 
 Because ALERTX forbids fabricated or sample data, the following real-world inputs are currently missing and must be supplied before full live operation:

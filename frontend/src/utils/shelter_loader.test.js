@@ -2,11 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 import { loadShelters, loadSheltersFromPayload } from "./shelter_loader.js";
 
 describe("shelter_loader", () => {
-  it("loads the bundled ap_shelters.json cleanly with all records unverified", () => {
+  it("loads all 23 bundled shelters with all records unverified", () => {
     const logger = { info: vi.fn(), warn: vi.fn() };
     const result = loadShelters({ logger });
     expect(Array.isArray(result.shelters)).toBe(true);
-    expect(result.counts.loaded).toBe(result.counts.valid + result.counts.dropped);
+    expect(result.counts.loaded).toBe(23);
     expect(result.counts.valid).toBe(23);
     expect(result.counts.dropped).toBe(0);
     expect(result.counts.unverified).toBe(23);

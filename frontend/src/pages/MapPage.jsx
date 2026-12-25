@@ -5,6 +5,7 @@ import PopupCard from "../components/PopupCard.jsx";
 import AlertsPanel from "../components/AlertsPanel.jsx";
 import FloatingControls from "../components/FloatingControls.jsx";
 import NearbySheltersPanel from "../components/NearbySheltersPanel.jsx";
+import AlertxAiPanel from "../components/AlertxAiPanel.jsx";
 import MapAttribution from "../components/MapAttribution.jsx";
 import { createShelterMap } from "../map/shelter_map.js";
 import { loadShelters } from "../utils/shelter_loader.js";
@@ -47,6 +48,7 @@ import {
   fetchAlerts,
   fetchApBoundary,
   fetchRegions,
+  streamAssistantMessage,
 } from "../services/apiClient.js";
 
 function getShelterKey(shelter) {
@@ -125,6 +127,8 @@ export default function MapPage({
   const showAlertsRef = useRef(false);
   const lastNearbyUpdateRef = useRef(0);
   const routeRequestIdRef = useRef(0);
+  const aiRequestIdRef = useRef(0);
+  const aiAbortRef = useRef(null);
 
   const [livePosition, setLivePosition] = useState(position);
   const [nearbyPosition, setNearbyPosition] = useState(position);
@@ -162,6 +166,12 @@ export default function MapPage({
   // Nearby shelters panel (Image 2) opens when tapping the shelter (home) button or a marker.
   const [showPopup, setShowPopup] = useState(true);
   const [showSheltersPanel, setShowSheltersPanel] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
+  const [aiMessages, setAiMessages] = useState([]);
+  const [aiLiveSteps, setAiLiveSteps] = useState([]);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState(null);
+  const [aiExcludedIds, setAiExcludedIds] = useState([]);
   const [selectedShelter, setSelectedShelter] = useState(null);
   const [highlightedShelterKey, setHighlightedShelterKey] = useState(null);
   const [attributionOpen, setAttributionOpen] = useState(false);
@@ -181,6 +191,7 @@ export default function MapPage({
   useEffect(() => {
     return () => {
       searchClient.cancelPending();
+      aiAbortRef.current?.abort();
     };
   }, [searchClient]);
 
@@ -317,6 +328,10 @@ export default function MapPage({
         setShowSheltersPanel(false);
         return true;
       }
+      if (showAssistant) {
+        setShowAssistant(false);
+        return true;
+      }
       if (showPopup) {
         setShowPopup(false);
         return true;
@@ -331,6 +346,7 @@ export default function MapPage({
     searchClient,
     showAlerts,
     showSheltersPanel,
+    showAssistant,
     showPopup,
   ]);
 
@@ -813,6 +829,7 @@ export default function MapPage({
     if (livePosition && mapCtrlRef.current) {
       mapCtrlRef.current.setUserLocation(livePosition, { pan: true });
       setShowSheltersPanel(false);
+      setShowAssistant(false);
       setShowAlerts(false);
       setShowPopup((prev) => !prev);
     } else {
@@ -820,12 +837,114 @@ export default function MapPage({
     }
   }
 
+  function handleAssistantButtonClick() {
+    setShowPopup(false);
+    setShowSheltersPanel(false);
+    setShowAlerts(false);
+    setSearchOpen(false);
+    setShowAssistant((prev) => !prev);
+  }
+
   function handleSheltersButtonClick() {
     setShowPopup(false);
+    setShowAssistant(false);
     setShowAlerts(false);
     setSearchOpen(false);
     setShowSheltersPanel((prev) => !prev);
   }
+
+  const handleSendAssistantMessage = useCallback(
+    async (text) => {
+      aiAbortRef.current?.abort();
+      const controller = new AbortController();
+      aiAbortRef.current = controller;
+      const requestId = aiRequestIdRef.current + 1;
+      aiRequestIdRef.current = requestId;
+
+      const userMsg = { id: `u-${Date.now()}`, role: "user", text };
+      setAiMessages((prev) => [...prev, userMsg]);
+      setAiLiveSteps([]);
+      setAiLoading(true);
+      setAiError(null);
+
+      const upsertStep = (step) => {
+        if (aiRequestIdRef.current !== requestId) return;
+        setAiLiveSteps((prev) => {
+          const idx = prev.findIndex((s) => s.id === step.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = step;
+            return next;
+          }
+          return [...prev, step];
+        });
+      };
+
+      try {
+        const res = await streamAssistantMessage({
+          message: text,
+          position: livePosition || effectiveNearbyLocation || null,
+          excludedShelterIds: aiExcludedIds,
+          signal: controller.signal,
+          onStep: upsertStep,
+        });
+        // Ignore late replies from older requests.
+        if (aiRequestIdRef.current !== requestId) return;
+
+        const assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          text: res.reply || "No response received.",
+          progressSteps: Array.isArray(res.progressSteps) ? res.progressSteps : [],
+          warnings: Array.isArray(res.warnings) ? res.warnings : [],
+        };
+        setAiMessages((prev) => [...prev, assistantMsg]);
+
+        // Phase 4: Replace route & highlight chosen shelter on the map.
+        if (res.route && Array.isArray(res.route.geometry) && res.route.geometry.length >= 2) {
+          routeRequestIdRef.current += 1;
+          setRouteLoading(false);
+          setRouteNotice(null);
+          setRouteInfo(res.route);
+          mapCtrlRef.current?.setRoute(res.route);
+        } else if (res.intent === "find_shelter" || res.intent === "another_shelter") {
+          setRouteInfo(null);
+          mapCtrlRef.current?.setRoute(null);
+        }
+
+        if (res.chosenShelter) {
+          const key = getShelterKey(res.chosenShelter);
+          setSelectedShelter(res.chosenShelter);
+          setHighlightedShelterKey(key);
+          if (!res.route) {
+            mapCtrlRef.current?.focusShelter(res.chosenShelter);
+          }
+          if (res.chosenShelter.id) {
+            setAiExcludedIds((prev) =>
+              prev.includes(res.chosenShelter.id)
+                ? prev
+                : [...prev, res.chosenShelter.id]
+            );
+          }
+        }
+      } catch (err) {
+        if (err?.name === "AbortError" || aiRequestIdRef.current !== requestId) {
+          return;
+        }
+        setAiError(
+          err instanceof Error
+            ? err.message
+            : "AlertX AI could not be reached. Please try the shelter list."
+        );
+      } finally {
+        if (aiRequestIdRef.current === requestId) {
+          setAiLiveSteps([]);
+          setAiLoading(false);
+        }
+      }
+    },
+    [livePosition, effectiveNearbyLocation, aiExcludedIds]
+  );
 
   function handleBellClick() {
     notifier.requestPermission();
@@ -1066,11 +1185,28 @@ export default function MapPage({
           />
         )}
 
+        {showAssistant && (
+          <AlertxAiPanel
+            messages={aiMessages}
+            liveSteps={aiLiveSteps}
+            loading={aiLoading}
+            error={aiError}
+            onSendMessage={handleSendAssistantMessage}
+            onOpenShelterList={() => {
+              setShowAssistant(false);
+              setShowSheltersPanel(true);
+            }}
+            onClose={() => setShowAssistant(false)}
+          />
+        )}
+
         <FloatingControls
           isLocationActive={Boolean(livePosition)}
+          isAssistantOpen={showAssistant}
           isSheltersOpen={showSheltersPanel}
           shelterCount={nearbyState.badgeCount || hazardZoneShelters.length}
           onLocationClick={handleLocationButtonClick}
+          onAssistantClick={handleAssistantButtonClick}
           onSheltersClick={handleSheltersButtonClick}
         />
 

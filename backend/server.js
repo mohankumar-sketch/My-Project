@@ -28,6 +28,7 @@ import { createRelocationRouter } from "./routes/relocation.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createSheltersRouter } from "./routes/shelters.js";
 import { createAlertsRouter } from "./routes/alerts.js";
+import { createAssistantRouter } from "./routes/assistant.js";
 
 function isSourceDue(source, entry, nowMs = Date.now()) {
   if (!entry?.lastAttemptAt) return true;
@@ -120,6 +121,7 @@ export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
   app.use("/api/relocation", createRelocationRouter());
   app.use("/api/shelters", createSheltersRouter());
   app.use("/api/alerts", createAlertsRouter());
+  app.use("/api/assistant", createAssistantRouter());
 
   return app;
 }

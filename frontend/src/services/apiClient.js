@@ -128,3 +128,118 @@ export async function registerDeviceToken({
   }
   return res.data;
 }
+
+export async function sendAssistantMessage({
+  message,
+  position = null,
+  excludedShelterIds = [],
+  signal,
+} = {}) {
+  const res = await requestJson("/api/assistant/chat", {
+    method: "POST",
+    signal,
+    body: JSON.stringify({
+      message: typeof message === "string" ? message : "",
+      position,
+      excludedShelterIds: Array.isArray(excludedShelterIds) ? excludedShelterIds : [],
+    }),
+  });
+  if (!res.ok || !res.data) {
+    throw new Error(
+      res.data?.error || `AlertX AI is unavailable right now (HTTP ${res.status}).`
+    );
+  }
+  return res.data;
+}
+
+export async function streamAssistantMessage({
+  message,
+  position = null,
+  excludedShelterIds = [],
+  onStep,
+  signal,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+} = {}) {
+  const response = await fetchImpl(buildUrl("/api/assistant/chat"), {
+    method: "POST",
+    signal,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/x-ndjson, application/json",
+    },
+    body: JSON.stringify({
+      message: typeof message === "string" ? message : "",
+      position,
+      excludedShelterIds: Array.isArray(excludedShelterIds) ? excludedShelterIds : [],
+      stream: true,
+    }),
+  });
+
+  if (!response.ok) {
+    let errBody = null;
+    try {
+      errBody = await response.json();
+    } catch {
+      errBody = null;
+    }
+    throw new Error(
+      errBody?.error || `AlertX AI is unavailable right now (HTTP ${response.status}).`
+    );
+  }
+
+  const contentType = String(response.headers?.get?.("content-type") || "").toLowerCase();
+  if (!contentType.includes("application/x-ndjson") || !response.body?.getReader) {
+    const data = await response.json();
+    if (Array.isArray(data?.progressSteps) && typeof onStep === "function") {
+      for (const step of data.progressSteps) {
+        onStep(step);
+      }
+    }
+    return data;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalResult = null;
+  let streamError = null;
+
+  const processLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (parsed.type === "progress" && parsed.step && typeof onStep === "function") {
+      onStep(parsed.step);
+    } else if (parsed.type === "result" && parsed.data) {
+      finalResult = parsed.data;
+    } else if (parsed.type === "error") {
+      streamError = new Error(parsed.error || "AlertX AI encountered an error.");
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      processLine(line);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    processLine(buffer);
+  }
+
+  if (streamError) throw streamError;
+  if (!finalResult) {
+    throw new Error("AlertX AI closed the stream without returning a reply.");
+  }
+  return finalResult;
+}

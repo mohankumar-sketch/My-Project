@@ -1,19 +1,21 @@
-import { LocateFixed, Home } from "lucide-react";
+import { LocateFixed, MessageCircle, Home } from "lucide-react";
 import RiskLegend from "./RiskLegend.jsx";
 
 export default function FloatingControls({
   isLocating = false,
   isLocationActive = false,
+  isAssistantOpen = false,
   isSheltersOpen = false,
   shelterCount = 0,
   onLocationClick,
+  onAssistantClick,
   onSheltersClick,
 }) {
   return (
     <div
       className="ds-bottom-left-stack"
       role="region"
-      aria-label="Location, nearby shelters, and risk legend"
+      aria-label="Location, AlertX AI, nearby shelters, and risk legend"
     >
       <button
         type="button"
@@ -25,6 +27,18 @@ export default function FloatingControls({
       >
         <span className="ds-float-btn-face ds-float-btn-face--pill">
           <LocateFixed size={20} strokeWidth={1.85} aria-hidden="true" />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className={`ds-float-btn ds-float-btn--round ${isAssistantOpen ? "active-ai" : ""}`}
+        aria-label="AlertX AI"
+        aria-pressed={isAssistantOpen}
+        onClick={onAssistantClick}
+      >
+        <span className="ds-float-btn-face ds-float-btn-face--pill ds-float-btn-face--round">
+          <MessageCircle size={20} strokeWidth={1.85} aria-hidden="true" />
         </span>
       </button>
 
