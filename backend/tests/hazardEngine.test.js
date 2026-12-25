@@ -107,6 +107,7 @@ describe("evaluatePointHazard", () => {
     assert.equal(red.recommendedAction, "Evacuate immediately to a safe shelter.");
     assert.equal(red.dataTimestamp, ts);
     assert.deepEqual(red.triggeringValues, {
+      windSpeed10m: null,
       effectiveGust: 100,
       effectivePressure: 1005,
       effectivePrecip: 0,

@@ -8,6 +8,7 @@ import {
   ShieldQuestion,
 } from "lucide-react";
 import { formatShelterAddress } from "../utils/nearby_shelters.js";
+import { SAMPLE_SHELTER_LABEL } from "../utils/shelter_loader.js";
 
 function getShelterKey(shelter, idx = 0) {
   return (
@@ -20,6 +21,7 @@ export default function NearbySheltersPanel({
   nearbyState,
   allSheltersByDistance = [],
   allShelters = [],
+  shelterGeoMap = {},
   highlightedKey = null,
   hasOsmSource = false,
   districts = [],
@@ -169,7 +171,8 @@ export default function NearbySheltersPanel({
               const key = getShelterKey(shelter, idx);
               const isHighlighted = highlightedKey === key;
               const isVerified = shelter?.verificationStatus === "verified";
-              const address = formatShelterAddress(shelter);
+              const cachedGeo = shelterGeoMap[key] ?? null;
+              const address = formatShelterAddress(shelter, cachedGeo);
               const distanceText =
                 typeof shelter?.distanceKm === "number" &&
                 Number.isFinite(shelter.distanceKm)
@@ -204,6 +207,11 @@ export default function NearbySheltersPanel({
                       </span>
                     </div>
                     <span className="ds-shelter-address">{address}</span>
+                    {shelter.isSample && (
+                      <span className="ds-sample-shelter-badge">
+                        {shelter.sampleLabel || SAMPLE_SHELTER_LABEL}
+                      </span>
+                    )}
                     <span className="ds-shelter-dist-label">
                       {shelter.safetyConfirmed
                         ? "Verified open"

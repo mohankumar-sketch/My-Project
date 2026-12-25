@@ -152,9 +152,70 @@ describe("assistantService (Phase 2 rules)", () => {
     });
 
     assert.match(res.reply, /^Call 112 now\./);
+    assert.ok(res.reply.includes("• Shelter:"));
+    assert.ok(res.reply.includes("• Distance:"));
+    assert.ok(res.reply.includes("• ETA:"));
+    assert.ok(res.reply.includes("• Warning:"));
+    assert.ok(res.reply.includes("• Next action:"));
     assert.ok(res.reply.includes("vehicle"));
     assert.ok(res.reply.includes("Status unconfirmed"));
     assert.ok(res.chosenShelter);
+  });
+
+  it("uses only non-sample OpenStreetMap shelters in emergency replies and labels sample shelters elsewhere", async () => {
+    const mixedShelters = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [83.001, 17.501] },
+          properties: {
+            id: "SAMPLE-NEAR",
+            name: "Sample Shelter",
+            district: "Anakapalli",
+            dataSource: "Illustrative — not live APSDMA data",
+            verificationStatus: "unverified",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [83.05, 17.52] },
+          properties: {
+            id: "OSM-REAL",
+            name: "Real OSM Shelter",
+            district: "Anakapalli",
+            dataSource: "OpenStreetMap contributors (ODbL)",
+            verificationStatus: "unverified",
+          },
+        },
+      ],
+    };
+
+    const nonEmergency = await planAssistantResponse({
+      message: "find shelter",
+      position: { latitude: 17.5, longitude: 83.0 },
+      weatherEntry: GREEN_WEATHER,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: mixedShelters,
+      routeFetcher: makeSimpleRouter({ "SAMPLE-NEAR": 1, "OSM-REAL": 8 }),
+      nowMs: TEST_NOW,
+    });
+    assert.equal(nonEmergency.chosenShelter.id, "SAMPLE-NEAR");
+    assert.match(nonEmergency.reply, /Sample - not a real shelter/);
+    assert.ok(nonEmergency.reply.includes("• Shelter:"));
+
+    const emergency = await planAssistantResponse({
+      message: "I am trapped",
+      position: { latitude: 17.5, longitude: 83.0 },
+      weatherEntry: GREEN_WEATHER,
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: mixedShelters,
+      routeFetcher: makeSimpleRouter({ "SAMPLE-NEAR": 1, "OSM-REAL": 8 }),
+      nowMs: TEST_NOW,
+    });
+    assert.match(emergency.reply, /^Call 112 now\./);
+    assert.equal(emergency.chosenShelter.id, "OSM-REAL");
+    assert.doesNotMatch(emergency.reply, /Sample - not a real shelter/);
   });
 
   it("R2, R3, R4: handles greeting, unrelated, and unsupported disaster", async () => {

@@ -5,6 +5,7 @@ import {
   getHazardZoneShelters,
   getSheltersByDistance,
   formatShelterAddress,
+  formatShelterLocationFields,
   shouldRecomputeLocation,
   clusterShelters,
   hasOsmShelterSource,
@@ -281,5 +282,21 @@ describe("nearby_shelters", () => {
 
     expect(formatShelterAddress({ district: "Bapatla", mandal: "Repalle", village: null })).toBe("Repalle, Bapatla");
     expect(formatShelterAddress({ district: null, mandal: null, village: null })).toBe("Address not listed");
+    expect(
+      formatShelterLocationFields(
+        { district: "Bapatla", mandal: null, village: null },
+        { locality: "Suryalanka", district: "Bapatla District" }
+      )
+    ).toEqual({
+      locality: "Suryalanka",
+      district: "Bapatla",
+      summary: "Suryalanka, Bapatla",
+    });
+    expect(
+      formatShelterAddress(
+        { district: "Bapatla", mandal: null, village: null },
+        { name: "Chirala, Bapatla", locality: "Chirala", district: "Bapatla" }
+      )
+    ).toBe("Chirala, Bapatla");
   });
 });

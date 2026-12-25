@@ -1,8 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
-import { loadShelters, loadSheltersFromPayload } from "./shelter_loader.js";
+import {
+  SAMPLE_SHELTER_LABEL,
+  loadShelters,
+  loadSheltersFromPayload,
+} from "./shelter_loader.js";
 
 describe("shelter_loader", () => {
-  it("loads all 23 bundled shelters with all records unverified", () => {
+  it("loads all 23 bundled shelters with 17 labelled as sample and 6 real OSM records", () => {
     const logger = { info: vi.fn(), warn: vi.fn() };
     const result = loadShelters({ logger });
     expect(Array.isArray(result.shelters)).toBe(true);
@@ -11,6 +15,12 @@ describe("shelter_loader", () => {
     expect(result.counts.dropped).toBe(0);
     expect(result.counts.unverified).toBe(23);
     expect(result.counts.capacityUnknown).toBe(6);
+    const sampleShelters = result.shelters.filter((s) => s.isSample);
+    const realOsmShelters = result.shelters.filter((s) => !s.isSample);
+    expect(sampleShelters).toHaveLength(17);
+    expect(realOsmShelters).toHaveLength(6);
+    expect(sampleShelters.every((s) => s.sampleLabel === SAMPLE_SHELTER_LABEL)).toBe(true);
+    expect(realOsmShelters.every((s) => s.sampleLabel === null)).toBe(true);
     expect(result.shelters.every((s) => s.safetyConfirmed === false)).toBe(true);
     expect(logger.info).toHaveBeenCalledTimes(1);
     expect(logger.info.mock.calls[0][0]).toContain("valid=23");

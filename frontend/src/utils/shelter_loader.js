@@ -4,6 +4,14 @@
 
 import bundledShelters from "../../../backend/data/ap_shelters.json";
 
+export const SAMPLE_SHELTER_LABEL = "Sample - not a real shelter";
+
+export function isIllustrativeShelter(propsOrShelter = {}) {
+  const source = String(propsOrShelter?.dataSource ?? "").toLowerCase();
+  const note = String(propsOrShelter?.sourceNote ?? "").toLowerCase();
+  return source.includes("illustrative") || note.includes("illustrative");
+}
+
 const AP_BOUNDS = Object.freeze({
   minLat: 12.6,
   maxLat: 19.2,
@@ -88,6 +96,9 @@ export function validateShelterRecord(rawItem, index = 0) {
     ? props.facilities.map(toNullableString).filter(Boolean)
     : [];
 
+  const dataSource = toNullableString(props.dataSource);
+  const isSample = isIllustrativeShelter(props);
+
   return {
     valid: true,
     shelter: {
@@ -101,7 +112,9 @@ export function validateShelterRecord(rawItem, index = 0) {
       capacity,
       facilities,
       operationalStatus,
-      dataSource: toNullableString(props.dataSource),
+      dataSource,
+      isSample,
+      sampleLabel: isSample ? SAMPLE_SHELTER_LABEL : null,
       verificationStatus,
       safetyConfirmed:
         verificationStatus === "verified" && operationalStatus === "open",

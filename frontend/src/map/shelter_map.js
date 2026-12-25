@@ -80,11 +80,18 @@ export function buildShelterPopupHtml(shelter) {
       : "Not listed";
   const sourceText = shelter?.dataSource || "Unknown";
   const isVerified = shelter?.verificationStatus === "verified";
+  const isSample =
+    Boolean(shelter?.isSample) ||
+    String(shelter?.dataSource ?? "").toLowerCase().includes("illustrative");
 
   const badgeStyle = isVerified
     ? "background:#dcfce7;color:#166534;border:1px solid #86efac;"
     : "background:#f3f4f6;color:#374151;border:1px solid #d1d5db;";
   const badgeLabel = isVerified ? "Verified" : "Unverified";
+
+  const sampleBanner = isSample
+    ? `<div style="margin-bottom:5px;padding:3px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:11px;font-weight:700;">Sample - not a real shelter</div>`
+    : "";
 
   const statusNote = inRedZone
     ? `<div style="margin-top:6px;padding:4px 6px;border-radius:4px;background:#fee2e2;color:#b91c1c;border:1px solid #f87171;font-size:12px;"><strong>Inside red zone, not recommended</strong></div>`
@@ -94,6 +101,7 @@ export function buildShelterPopupHtml(shelter) {
 
   return [
     `<div style="min-width:190px;line-height:1.4;font-size:13px;">`,
+    sampleBanner,
     `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">`,
     `<strong>${escapeHtml(name)}</strong>`,
     `<span style="padding:1px 6px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;${badgeStyle}">${badgeLabel}</span>`,
@@ -271,6 +279,74 @@ export function createShelterMap(container, options = {}) {
   let userDotMarker = null;
   let userAccuracyCircle = null;
   let hasCenteredOnUser = false;
+  let currentUserPosition = null;
+  const userPointListeners = new Set();
+  const userMarkerClickListeners = new Set();
+
+  function getLatLngContainerPoint(latitude, longitude) {
+    if (typeof latitude !== "number" || typeof longitude !== "number") {
+      return null;
+    }
+    const size = map.getSize();
+    const pt = map.latLngToContainerPoint([latitude, longitude]);
+    return {
+      x: pt.x,
+      y: pt.y,
+      width: size.x,
+      height: size.y,
+    };
+  }
+
+  function getUserContainerPoint() {
+    if (!currentUserPosition) return null;
+    return getLatLngContainerPoint(
+      currentUserPosition.latitude,
+      currentUserPosition.longitude
+    );
+  }
+
+  function onMapViewChange(cb) {
+    if (typeof cb !== "function") return () => {};
+    map.on("move zoom resize moveend zoomend", cb);
+    return () => {
+      map.off("move zoom resize moveend zoomend", cb);
+    };
+  }
+
+  function emitUserPoint() {
+    if (userPointListeners.size === 0) return;
+    const pt = getUserContainerPoint();
+    for (const cb of userPointListeners) {
+      cb(pt);
+    }
+  }
+
+  map.on("move zoom resize moveend zoomend", emitUserPoint);
+
+  function onUserPointChange(cb) {
+    if (typeof cb !== "function") return () => {};
+    userPointListeners.add(cb);
+    cb(getUserContainerPoint());
+    return () => {
+      userPointListeners.delete(cb);
+    };
+  }
+
+  function onMapClick(cb) {
+    if (typeof cb !== "function") return () => {};
+    map.on("click", cb);
+    return () => {
+      map.off("click", cb);
+    };
+  }
+
+  function onUserMarkerClick(cb) {
+    if (typeof cb !== "function") return () => {};
+    userMarkerClickListeners.add(cb);
+    return () => {
+      userMarkerClickListeners.delete(cb);
+    };
+  }
 
   function setUserLocation(position, { pan = false } = {}) {
     if (
@@ -282,9 +358,12 @@ export function createShelterMap(container, options = {}) {
       userDotMarker = null;
       userAccuracyCircle = null;
       hasCenteredOnUser = false;
+      currentUserPosition = null;
+      emitUserPoint();
       return;
     }
 
+    currentUserPosition = position;
     const latLng = [position.latitude, position.longitude];
     const hasAccuracy =
       typeof position.accuracy === "number" && Number.isFinite(position.accuracy);
@@ -304,11 +383,9 @@ export function createShelterMap(container, options = {}) {
       }
     }
 
-    const popupHtml = `<strong>You are here</strong><br/>${position.latitude.toFixed(5)}, ${position.longitude.toFixed(5)}`;
     if (userDotMarker) {
       // Smoothly move existing marker in place as live GPS updates arrive.
       userDotMarker.setLatLng(latLng);
-      userDotMarker.setPopupContent(popupHtml);
     } else {
       // Green dot with white ring for live user location.
       userDotMarker = L.circleMarker(latLng, {
@@ -317,15 +394,20 @@ export function createShelterMap(container, options = {}) {
         weight: 3,
         fillColor: "#16a34a",
         fillOpacity: 1,
-      })
-        .bindPopup(popupHtml)
-        .addTo(userLayer);
+      }).addTo(userLayer);
+      userDotMarker.on("click", (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        for (const cb of userMarkerClickListeners) {
+          cb();
+        }
+      });
     }
 
     if (pan || !hasCenteredOnUser) {
       map.setView(latLng, Math.max(map.getZoom() || 0, 13));
       hasCenteredOnUser = true;
     }
+    emitUserPoint();
   }
 
   function buildDangerPopupHtml(p = {}) {
@@ -437,20 +519,25 @@ export function createShelterMap(container, options = {}) {
         `${shelter.name ?? "shelter"}-${shelter.latitude}-${shelter.longitude}`;
       const highlighted = Boolean(highlightedKey && key === highlightedKey);
       const inRed = Boolean(shelter.inRedZone);
+      const isSample =
+        Boolean(shelter.isSample) ||
+        String(shelter.dataSource ?? "").toLowerCase().includes("illustrative");
+      const baseTitle = shelter.name || "Unnamed shelter";
+      const sampleSuffix = isSample ? " · Sample - not a real shelter" : "";
       const marker = L.marker([shelter.latitude, shelter.longitude], {
         icon: L.divIcon(
           buildShelterMarkerIconOptions(shelter, { inRedZone: inRed, highlighted })
         ),
         title: inRed
-          ? `${shelter.name || "Unnamed shelter"} — Inside red zone, not recommended`
-          : shelter.name || "Unnamed shelter",
+          ? `${baseTitle}${sampleSuffix} — Inside red zone, not recommended`
+          : `${baseTitle}${sampleSuffix}`,
         opacity: 1,
         zIndexOffset: highlighted ? 500 : 0,
       });
 
       const tooltipLabel = inRed
-        ? `${shelter.name || "Shelter"} (Inside red zone, not recommended)`
-        : shelter.name || "Unnamed shelter";
+        ? `${baseTitle}${sampleSuffix} (Inside red zone, not recommended)`
+        : `${baseTitle}${sampleSuffix}`;
       marker.bindTooltip(escapeHtml(tooltipLabel), {
         direction: "top",
         offset: [0, highlighted ? -14 : -10],
@@ -541,6 +628,8 @@ export function createShelterMap(container, options = {}) {
   }
 
   function destroy() {
+    userPointListeners.clear();
+    userMarkerClickListeners.clear();
     map.remove();
   }
 
@@ -549,6 +638,12 @@ export function createShelterMap(container, options = {}) {
     setStateBoundary,
     setUserLocation,
     setUserRadiusCircle,
+    getLatLngContainerPoint,
+    getUserContainerPoint,
+    onMapViewChange,
+    onUserPointChange,
+    onUserMarkerClick,
+    onMapClick,
     setHazardZones,
     setShelters,
     focusShelter,

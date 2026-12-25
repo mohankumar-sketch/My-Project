@@ -138,6 +138,7 @@ export function evaluatePointHazard({
   effectivePressure = null,
   effectivePrecip = null,
   elevationM = null,
+  windSpeed10m = null,
   dataTimestamp = null,
 } = {}) {
   const cyclone = classifyCyclone({ effectiveGust, effectivePressure });
@@ -182,6 +183,7 @@ export function evaluatePointHazard({
     hazard,
     severity: SEVERITY_BY_ZONE[zone],
     triggeringValues: {
+      windSpeed10m: toNullableNumber(windSpeed10m),
       effectiveGust: toNullableNumber(effectiveGust),
       effectivePressure: toNullableNumber(effectivePressure),
       effectivePrecip: toNullableNumber(effectivePrecip),
@@ -200,6 +202,7 @@ export function extractEffectiveValues(location, fallbackTimestamp = null) {
     toNullableNumber(current?.pressureMsl) ??
     toNullableNumber(current?.surfacePressure);
   return {
+    windSpeed10m: toNullableNumber(current?.windSpeed10m),
     effectiveGust: toNullableNumber(current?.windGusts10m),
     effectivePressure: pressure,
     effectivePrecip: toNullableNumber(current?.precipitation),

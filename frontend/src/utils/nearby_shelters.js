@@ -285,11 +285,45 @@ export function computeNearbyShelters({
   };
 }
 
-export function formatShelterAddress(shelter) {
-  const parts = [shelter?.village, shelter?.mandal, shelter?.district].filter(
-    (part) => typeof part === "string" && part.trim() !== ""
-  );
-  return parts.length > 0 ? parts.join(", ") : "Address not listed";
+export function formatShelterLocationFields(shelter, cachedGeo = null) {
+  const existingLocality =
+    typeof shelter?.village === "string" && shelter.village.trim()
+      ? shelter.village.trim()
+      : typeof shelter?.mandal === "string" && shelter.mandal.trim()
+        ? shelter.mandal.trim()
+        : null;
+  const cachedLocality =
+    typeof cachedGeo?.locality === "string" && cachedGeo.locality.trim()
+      ? cachedGeo.locality.trim()
+      : typeof cachedGeo?.name === "string" && cachedGeo.name.trim()
+        ? cachedGeo.name.split(",")[0].trim()
+        : null;
+  const locality = existingLocality || cachedLocality || null;
+
+  const existingDistrict =
+    typeof shelter?.district === "string" && shelter.district.trim()
+      ? shelter.district.trim()
+      : null;
+  const cachedDistrict =
+    typeof cachedGeo?.district === "string" && cachedGeo.district.trim()
+      ? cachedGeo.district.trim()
+      : null;
+  const district = existingDistrict || cachedDistrict || null;
+
+  const parts = [];
+  if (locality) parts.push(locality);
+  if (district && (!locality || locality.toLowerCase() !== district.toLowerCase())) {
+    parts.push(district);
+  }
+  return {
+    locality,
+    district,
+    summary: parts.length > 0 ? parts.join(", ") : "Address not listed",
+  };
+}
+
+export function formatShelterAddress(shelter, cachedGeo = null) {
+  return formatShelterLocationFields(shelter, cachedGeo).summary;
 }
 
 function enrichShelterRecord(shelter, userLocation, redZoneFeatures) {

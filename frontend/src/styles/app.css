@@ -2533,12 +2533,14 @@ body,
 }
 
 /* ---------- Phase 3: AlertX AI Frosted Chat Panel ---------- */
+/* Bottom is level with top of Shelters button (16 + 24 legend + 10 gap + 44 btn = 94px),
+   shifted right past the fixed bottom-left buttons (12 + 44 + 10 gap = 66px). */
 .ds-ai-panel {
   position: absolute;
   top: calc(env(safe-area-inset-top) + 74px);
-  left: 12px;
+  left: 66px;
   right: 12px;
-  bottom: calc(env(safe-area-inset-bottom) + 210px);
+  bottom: calc(env(safe-area-inset-bottom) + 94px);
   z-index: 955;
   display: flex;
   flex-direction: column;
@@ -2668,6 +2670,23 @@ body,
 
 .ds-ai-msg-text {
   margin: 0;
+}
+
+.ds-ai-msg-structured {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ds-ai-msg-prefix {
+  font-weight: 700;
+  color: #b91c1c;
+}
+
+.ds-ai-bullet-line {
+  font-size: 12px;
+  line-height: 1.35;
+  padding-left: 2px;
 }
 
 .ds-ai-steps {
@@ -2865,4 +2884,373 @@ body,
 .ds-ai-send:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+/* ---------- Anchored "You are here" card + Sample badge + Live Telemetry panel ---------- */
+.app-shell .ds-popup-card--anchored {
+  z-index: 860;
+  overflow: visible;
+  max-height: none;
+  padding: 10px 12px;
+  gap: 6px;
+  transition: left 40ms linear, top 40ms linear;
+}
+
+.ds-popup-anchor-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(255, 255, 255, 0.72);
+  border-right: 1px solid rgba(255, 255, 255, 0.65);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}
+
+.ds-popup-card--above .ds-popup-anchor-arrow {
+  bottom: -6px;
+}
+
+.ds-popup-card--below .ds-popup-anchor-arrow {
+  top: -6px;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+.ds-popup-telemetry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  margin-top: 2px;
+  border-radius: 9999px;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: rgba(219, 234, 254, 0.85);
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-popup-telemetry-btn.active {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.ds-shelter-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+
+.ds-sample-shelter-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.ds-sample-shelter-badge--inline {
+  font-size: 9.5px;
+  padding: 0 5px;
+}
+
+.ds-telemetry-panel {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 74px);
+  left: 12px;
+  right: 12px;
+  z-index: 940;
+  padding: 10px 12px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.94); /* WebView fallback */
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  color: #0f172a;
+  pointer-events: auto;
+}
+
+@supports ((backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px))) {
+  .ds-telemetry-panel {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+  }
+}
+
+.ds-telemetry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.ds-telemetry-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ds-telemetry-blue-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
+  flex-shrink: 0;
+}
+
+.ds-telemetry-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #0f172a;
+}
+
+.ds-telemetry-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 9999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.82);
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.ds-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ds-telemetry-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  min-width: 0;
+}
+
+.ds-telemetry-card--span2 {
+  grid-column: span 2;
+}
+
+.ds-telemetry-card-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.2;
+}
+
+.ds-telemetry-card-value {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-telemetry-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.ds-telemetry-tier--green {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.ds-telemetry-tier--orange {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.ds-telemetry-tier--red {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.ds-telemetry-tier--unavailable {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+/* ---------- Selected Shelter Details Card (attached to marker location) ---------- */
+.ds-selected-shelter-card {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94); /* WebView fallback */
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 10px 26px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  color: #0f172a;
+  pointer-events: auto;
+}
+
+.ds-selected-shelter-card--anchored {
+  position: absolute;
+  z-index: 880;
+  overflow: visible;
+  transition: left 40ms linear, top 40ms linear;
+}
+
+.ds-selected-shelter-card--floating {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 74px);
+  left: 12px;
+  right: 12px;
+  width: auto;
+  z-index: 880;
+}
+
+.ds-selected-shelter-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(255, 255, 255, 0.82);
+  border-right: 1px solid rgba(255, 255, 255, 0.7);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+}
+
+.ds-selected-shelter-card--above .ds-selected-shelter-arrow {
+  bottom: -6px;
+}
+
+.ds-selected-shelter-card--below .ds-selected-shelter-arrow {
+  top: -6px;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+@supports ((backdrop-filter: blur(18px)) or (-webkit-backdrop-filter: blur(18px))) {
+  .ds-selected-shelter-card {
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(18px) saturate(170%);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+  }
+}
+
+.ds-selected-shelter-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ds-selected-shelter-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ds-selected-shelter-icon {
+  color: #2563eb;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ds-selected-shelter-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ds-selected-shelter-name {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.ds-selected-shelter-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 9999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.85);
+  color: #0f172a;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ds-selected-shelter-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 7px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: #334155;
+}
+
+.ds-selected-shelter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ds-selected-shelter-spacer {
+  width: 13px;
+  flex-shrink: 0;
+}
+
+.ds-selected-shelter-dist-val {
+  color: #15803d;
+}
+
+.ds-selected-shelter-status {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1d4ed8;
+}
+
+.ds-selected-shelter-status--warn {
+  color: #9a3412;
 }

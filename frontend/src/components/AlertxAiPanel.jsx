@@ -50,6 +50,38 @@ function ProgressStepRow({ step }) {
   );
 }
 
+function renderMessageBody(text) {
+  const lines = String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) return null;
+  const hasBullets = lines.some((l) => l.startsWith("•") || l.startsWith("- "));
+  if (!hasBullets) {
+    return <p className="ds-ai-msg-text">{text}</p>;
+  }
+
+  return (
+    <div className="ds-ai-msg-structured">
+      {lines.map((line, i) => {
+        if (line.startsWith("•") || line.startsWith("- ")) {
+          return (
+            <div key={`b-${i}`} className="ds-ai-bullet-line">
+              {line}
+            </div>
+          );
+        }
+        return (
+          <p key={`p-${i}`} className="ds-ai-msg-text ds-ai-msg-prefix">
+            {line}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AlertxAiPanel({
   messages = [],
   liveSteps = [],
@@ -153,7 +185,7 @@ export default function AlertxAiPanel({
                   </div>
                 )}
 
-              <p className="ds-ai-msg-text">{msg.text}</p>
+              {renderMessageBody(msg.text)}
 
               {msg.role === "assistant" && stepsList.length > 0 && (
                 <div className="ds-ai-steps-collapse">

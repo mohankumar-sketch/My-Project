@@ -23,6 +23,13 @@ export const DEFAULT_ROUTING_TIMEOUT_MS = 8_000;
 export const FAR_SHELTER_KM = 25;
 export const STALE_HAZARD_MS = 30 * 60 * 1000; // 30 minutes
 export const INITIAL_ROUTE_BATCH = 3;
+export const SAMPLE_SHELTER_LABEL = "Sample - not a real shelter";
+
+export function isIllustrativeShelter(shelterOrProps = {}) {
+  const source = String(shelterOrProps?.dataSource ?? "").toLowerCase();
+  const note = String(shelterOrProps?.sourceNote ?? "").toLowerCase();
+  return source.includes("illustrative") || note.includes("illustrative");
+}
 
 function isFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value);
@@ -134,6 +141,7 @@ export function normalizeSheltersList(sheltersGeoJson) {
       const lat = isFiniteNumber(p.latitude) ? p.latitude : isFiniteNumber(gLat) ? gLat : null;
       const lon = isFiniteNumber(p.longitude) ? p.longitude : isFiniteNumber(gLon) ? gLon : null;
       if (lat === null || lon === null) return null;
+      const isSample = isIllustrativeShelter(p);
       return {
         id: p.id ?? null,
         name: p.name ?? "Unnamed shelter",
@@ -147,6 +155,8 @@ export function normalizeSheltersList(sheltersGeoJson) {
         operationalStatus: "unknown", // Never claim open/safe without live confirmation.
         verificationStatus: p.verificationStatus === "verified" ? "verified" : "unverified",
         dataSource: p.dataSource ?? null,
+        isSample,
+        sampleLabel: isSample ? SAMPLE_SHELTER_LABEL : null,
         statusLabel: "Status unconfirmed",
       };
     })
@@ -222,10 +232,36 @@ function evaluateHazardFreshness(weatherEntry, hazardOutput, nowMs) {
   return { status: "ok", fetchedAt, ageWarning: null };
 }
 
-function formatShelterLine(shelter, distanceLabel) {
+function formatShelterNameWithTags(shelter) {
   const addrParts = [shelter.village, shelter.mandal, shelter.district].filter(Boolean);
   const addr = addrParts.length > 0 ? ` (${addrParts.join(", ")})` : "";
-  return `${shelter.name}${addr} — ${distanceLabel}. Status unconfirmed.`;
+  const sampleTag = shelter.isSample ? ` [${SAMPLE_SHELTER_LABEL}]` : "";
+  return `${shelter.name}${addr}${sampleTag} — Status unconfirmed`;
+}
+
+function buildBulletReply({
+  prefixLine = null,
+  shelter,
+  distanceText,
+  etaText,
+  warningText,
+  nextActionText,
+  backupShelter = null,
+}) {
+  const lines = [];
+  if (prefixLine) lines.push(prefixLine);
+  lines.push(`• Shelter: ${formatShelterNameWithTags(shelter)}`);
+  lines.push(`• Distance: ${distanceText}`);
+  lines.push(`• ETA: ${etaText}`);
+  lines.push(`• Warning: ${warningText}`);
+  lines.push(`• Next action: ${nextActionText}`);
+  if (backupShelter) {
+    const backupTag = backupShelter.isSample ? ` [${SAMPLE_SHELTER_LABEL}]` : "";
+    lines.push(
+      `• Backup: ${backupShelter.name}${backupTag} (${backupShelter.distanceKm} km, Status unconfirmed)`
+    );
+  }
+  return lines.join("\n");
 }
 
 function isGpsInsideDistrict(position, districtName, censusDistricts = []) {
@@ -296,7 +332,7 @@ export async function planAssistantResponse({
   }
 
   const baseResponse = (overrides = {}) => ({
-    reply: replyParts.filter(Boolean).join(" "),
+    reply: replyParts.filter(Boolean).join("\n"),
     steps,
     progressSteps,
     warnings,
@@ -432,9 +468,20 @@ export async function planAssistantResponse({
       .map((id) => id.trim().toLowerCase())
   );
 
+  // In emergency replies, restrict recommendations strictly to the real OpenStreetMap shelters.
+  let emergencySampleSkipped = 0;
+  let eligibleShelters = shelters;
+  if (emergencyPrefix) {
+    eligibleShelters = shelters.filter((s) => !s.isSample);
+    emergencySampleSkipped = shelters.length - eligibleShelters.length;
+    if (emergencySampleSkipped > 0) {
+      steps.push("Restricted emergency options to OpenStreetMap shelters");
+    }
+  }
+
   let excludedRedCount = 0;
   const candidates = [];
-  for (const shelter of shelters) {
+  for (const shelter of eligibleShelters) {
     const idKey = shelter.id ? shelter.id.toLowerCase() : null;
     if (idKey && excludedSet.has(idKey)) continue;
 
@@ -649,13 +696,43 @@ export async function planAssistantResponse({
       warnings.push("Nearest shelter is in an ORANGE alert zone — proceed with caution.");
     }
 
-    replyParts.push(
-      `Road routing is currently unavailable, so distances below are straight-line (not a road route). Nearest option: ${formatShelterLine(chosen, `${chosen.straightLineKm} km straight-line, not a road route`)}`
-    );
+    const warningNotes = ["Road routing unavailable — not a road route."];
     if (freshness.status === "unavailable") {
-      replyParts.push("Hazard status is unknown (live weather data unavailable).");
+      warningNotes.push("Hazard status is unknown (live weather unavailable; never assume the area is safe).");
+    } else if (freshness.ageWarning) {
+      warningNotes.push(freshness.ageWarning);
     }
-    if (hasSpecialNeeds) replyParts.push(warnings.find((w) => w.startsWith("Because you mentioned")));
+    if (chosen.inOrangeZone) {
+      warningNotes.push("Shelter is in an ORANGE alert zone.");
+    }
+    if (chosen.straightLineKm > FAR_SHELTER_KM) {
+      warningNotes.push(`Shelter is far (${chosen.straightLineKm} km straight-line).`);
+    }
+    if (chosen.isSample) {
+      warningNotes.push(SAMPLE_SHELTER_LABEL);
+    }
+    if (hasSpecialNeeds) {
+      const needsNote = warnings.find((w) => w.startsWith("Because you mentioned"));
+      if (needsNote) warningNotes.push(needsNote);
+    }
+
+    const nextAction = emergencyPrefix
+      ? "Wait for 112 rescue guidance before moving."
+      : hasSpecialNeeds
+        ? "Arrange a vehicle and call 112 before leaving."
+        : "Check road conditions and call 112 if unsafe.";
+
+    const bulletReply = buildBulletReply({
+      prefixLine: emergencyPrefix ? "Call 112 now." : null,
+      shelter: chosen,
+      distanceText: `${chosen.straightLineKm} km straight-line (not a road route)`,
+      etaText: "Unavailable (straight-line)",
+      warningText: warningNotes.join(" "),
+      nextActionText: nextAction,
+    });
+
+    replyParts.length = 0;
+    replyParts.push(bulletReply);
 
     return baseResponse({
       chosenShelter: chosen,
@@ -696,29 +773,47 @@ export async function planAssistantResponse({
     warnings.push(`Chosen shelter is far (${best.route.distanceKm} km by road).`);
   }
 
-  const etaText = best.route.etaMinutes !== null ? ` (~${best.route.etaMinutes} min)` : "";
-  replyParts.push(
-    `Recommended option: ${formatShelterLine(best.shelter, `${best.route.distanceKm} km by road${etaText}`)}`
-  );
-  if (backup) {
-    replyParts.push(
-      `Backup: ${formatShelterLine(backup, `${backup.distanceKm} km by road`)}`
-    );
-  }
+  const etaText = best.route.etaMinutes !== null ? `~${best.route.etaMinutes} min` : "Unavailable";
+  const warningNotes = [];
   if (freshness.status === "unavailable") {
-    replyParts.push("Hazard status is unknown because live weather data is unavailable — never assume the area is safe.");
+    warningNotes.push("Hazard status is unknown (live weather unavailable; never assume the area is safe).");
   } else if (freshness.ageWarning) {
-    replyParts.push(freshness.ageWarning);
+    warningNotes.push(freshness.ageWarning);
   }
   if (best.route.crossesOrangeZone) {
-    replyParts.push("Warning: this route or shelter is in an ORANGE zone.");
+    warningNotes.push("Route or shelter is in an ORANGE alert zone.");
   }
   if (best.route.distanceKm > FAR_SHELTER_KM) {
-    replyParts.push(`Note: this shelter is far (${best.route.distanceKm} km away).`);
+    warningNotes.push(`Shelter is far (${best.route.distanceKm} km by road).`);
+  }
+  if (best.shelter.isSample) {
+    warningNotes.push(SAMPLE_SHELTER_LABEL);
   }
   if (hasSpecialNeeds) {
-    replyParts.push(warnings.find((w) => w.startsWith("Because you mentioned")));
+    const needsNote = warnings.find((w) => w.startsWith("Because you mentioned"));
+    if (needsNote) warningNotes.push(needsNote);
   }
+
+  const nextAction = emergencyPrefix
+    ? "Follow 112 rescue instructions; move carefully only if safe."
+    : hasSpecialNeeds
+      ? "Arrange a vehicle and call 112 for assisted evacuation."
+      : best.route.crossesOrangeZone
+        ? "Proceed cautiously along the highlighted road route; confirm shelter status locally."
+        : "Follow the highlighted road route and confirm shelter status locally.";
+
+  const bulletReply = buildBulletReply({
+    prefixLine: emergencyPrefix ? "Call 112 now." : null,
+    shelter: best.shelter,
+    distanceText: `${best.route.distanceKm} km by road`,
+    etaText,
+    warningText: warningNotes.length > 0 ? warningNotes.join(" ") : "None reported (status still unconfirmed).",
+    nextActionText: nextAction,
+    backupShelter: backup,
+  });
+
+  replyParts.length = 0;
+  replyParts.push(bulletReply);
 
   steps.push("Ready");
 

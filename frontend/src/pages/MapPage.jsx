@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import TopBar from "../components/TopBar.jsx";
 import PopupCard from "../components/PopupCard.jsx";
+import LiveTelemetryPanel from "../components/LiveTelemetryPanel.jsx";
 import AlertsPanel from "../components/AlertsPanel.jsx";
 import FloatingControls from "../components/FloatingControls.jsx";
 import NearbySheltersPanel from "../components/NearbySheltersPanel.jsx";
+import SelectedShelterCard from "../components/SelectedShelterCard.jsx";
 import AlertxAiPanel from "../components/AlertxAiPanel.jsx";
 import MapAttribution from "../components/MapAttribution.jsx";
 import { createShelterMap } from "../map/shelter_map.js";
@@ -22,11 +24,16 @@ import {
   getSheltersByDistance,
   hasOsmShelterSource,
   shouldRecomputeLocation,
+  formatShelterLocationFields,
 } from "../utils/nearby_shelters.js";
 import {
   createPlaceSearchClient,
   searchLocalEntities,
 } from "../services/searchService.js";
+import {
+  LOCATION_NAME_UNAVAILABLE,
+  createReverseGeocodeClient,
+} from "../services/geocodeService.js";
 import { createNotificationDispatcher } from "../utils/notifications.js";
 import {
   cacheSheltersSnapshot,
@@ -165,6 +172,11 @@ export default function MapPage({
   // Show the compact "You are here" card (Image 1) directly on entering the map page.
   // Nearby shelters panel (Image 2) opens when tapping the shelter (home) button or a marker.
   const [showPopup, setShowPopup] = useState(true);
+  const [showTelemetry, setShowTelemetry] = useState(false);
+  const [userPoint, setUserPoint] = useState(null);
+  const [resolvedLocationName, setResolvedLocationName] = useState(
+    LOCATION_NAME_UNAVAILABLE
+  );
   const [showSheltersPanel, setShowSheltersPanel] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
   const [aiMessages, setAiMessages] = useState([]);
@@ -173,7 +185,10 @@ export default function MapPage({
   const [aiError, setAiError] = useState(null);
   const [aiExcludedIds, setAiExcludedIds] = useState([]);
   const [selectedShelter, setSelectedShelter] = useState(null);
+  const [selectedShelterPoint, setSelectedShelterPoint] = useState(null);
+  const [showSelectedShelterCard, setShowSelectedShelterCard] = useState(false);
   const [highlightedShelterKey, setHighlightedShelterKey] = useState(null);
+  const [shelterGeoMap, setShelterGeoMap] = useState({});
   const [attributionOpen, setAttributionOpen] = useState(false);
   const [routeInfo, setRouteInfo] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -188,12 +203,56 @@ export default function MapPage({
     []
   );
 
+  const reverseGeocodeClient = useMemo(
+    () =>
+      createReverseGeocodeClient({
+        url: import.meta.env.VITE_REVERSE_GEOCODER_URL || undefined,
+      }),
+    []
+  );
+
   useEffect(() => {
     return () => {
       searchClient.cancelPending();
       aiAbortRef.current?.abort();
     };
   }, [searchClient]);
+
+  // Reverse geocode the user's current position with caching; show "Location name unavailable" on failure.
+  useEffect(() => {
+    if (!nearbyPosition) {
+      setResolvedLocationName(LOCATION_NAME_UNAVAILABLE);
+      return undefined;
+    }
+
+    const cached = reverseGeocodeClient.getCachedName(
+      nearbyPosition.latitude,
+      nearbyPosition.longitude
+    );
+    if (cached) {
+      setResolvedLocationName(cached);
+      return undefined;
+    }
+
+    if (!isOnline) {
+      setResolvedLocationName(LOCATION_NAME_UNAVAILABLE);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    reverseGeocodeClient
+      .reverseGeocode(nearbyPosition.latitude, nearbyPosition.longitude, {
+        signal: controller.signal,
+      })
+      .then((res) => {
+        if (controller.signal.aborted || res?.aborted) return;
+        setResolvedLocationName(res?.name || LOCATION_NAME_UNAVAILABLE);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [nearbyPosition, isOnline, reverseGeocodeClient]);
 
   useEffect(() => {
     showAlertsRef.current = showAlerts;
@@ -204,6 +263,92 @@ export default function MapPage({
     () => hasOsmShelterSource(shelterBundle.shelters),
     [shelterBundle.shelters]
   );
+
+  // Immediately hydrate shelter location names from persistent reverse-geocode cache (0 ms, offline safe).
+  useEffect(() => {
+    const initial = {};
+    for (const s of shelterBundle.shelters) {
+      const key = getShelterKey(s);
+      const cached = reverseGeocodeClient.getCachedDetails(s.latitude, s.longitude);
+      if (cached) initial[key] = cached;
+    }
+    if (Object.keys(initial).length > 0) {
+      setShelterGeoMap((prev) => ({ ...initial, ...prev }));
+    }
+  }, [shelterBundle.shelters, reverseGeocodeClient]);
+
+  // Reverse geocode the selected shelter once if village/town is missing and not yet cached.
+  useEffect(() => {
+    if (!selectedShelter || !isOnline) return undefined;
+    const key = getShelterKey(selectedShelter);
+    const hasExistingLocality =
+      (typeof selectedShelter.village === "string" && selectedShelter.village.trim() !== "") ||
+      (typeof selectedShelter.mandal === "string" && selectedShelter.mandal.trim() !== "");
+    if (hasExistingLocality) return undefined;
+    if (shelterGeoMap[key]) return undefined;
+
+    const cached = reverseGeocodeClient.getCachedDetails(
+      selectedShelter.latitude,
+      selectedShelter.longitude
+    );
+    if (cached) {
+      setShelterGeoMap((prev) => ({ ...prev, [key]: cached }));
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    reverseGeocodeClient
+      .reverseGeocode(selectedShelter.latitude, selectedShelter.longitude, {
+        signal: controller.signal,
+      })
+      .then((res) => {
+        if (controller.signal.aborted || res?.aborted || !res?.locality) return;
+        setShelterGeoMap((prev) => ({
+          ...prev,
+          [key]: { name: res.name, locality: res.locality, district: res.district },
+        }));
+      });
+    return () => controller.abort();
+  }, [selectedShelter, isOnline, reverseGeocodeClient, shelterGeoMap]);
+
+  // Gently populate missing shelter village/town names while the Shelters list is open (1 req/1.1s).
+  useEffect(() => {
+    if (!showSheltersPanel || !isOnline) return undefined;
+    const missing = shelterBundle.shelters.filter((s) => {
+      const fields = formatShelterLocationFields(s, shelterGeoMap[getShelterKey(s)]);
+      return !fields.locality && !reverseGeocodeClient.getCachedDetails(s.latitude, s.longitude);
+    });
+    if (missing.length === 0) return undefined;
+
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const next = missing[0];
+      const key = getShelterKey(next);
+      const res = await reverseGeocodeClient.reverseGeocode(
+        next.latitude,
+        next.longitude,
+        { signal: controller.signal }
+      );
+      if (cancelled || res?.aborted) return;
+      if (res?.name) {
+        setShelterGeoMap((prev) => ({
+          ...prev,
+          [key]: {
+            name: res.name,
+            locality: res.locality,
+            district: res.district,
+          },
+        }));
+      }
+    }, 1100);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [showSheltersPanel, isOnline, shelterBundle.shelters, shelterGeoMap, reverseGeocodeClient]);
 
   // Load real district list from AP census for manual fallback when GPS is unavailable.
   useEffect(() => {
@@ -332,6 +477,10 @@ export default function MapPage({
         setShowAssistant(false);
         return true;
       }
+      if (showTelemetry) {
+        setShowTelemetry(false);
+        return true;
+      }
       if (showPopup) {
         setShowPopup(false);
         return true;
@@ -347,6 +496,7 @@ export default function MapPage({
     showAlerts,
     showSheltersPanel,
     showAssistant,
+    showTelemetry,
     showPopup,
   ]);
 
@@ -501,11 +651,46 @@ export default function MapPage({
     if (!mapContainerRef.current || mapCtrlRef.current) return;
     const ctrl = createShelterMap(mapContainerRef.current);
     mapCtrlRef.current = ctrl;
+    const offPoint = ctrl.onUserPointChange((pt) => {
+      setUserPoint(pt);
+    });
+    const offClick = ctrl.onMapClick(() => {
+      setShowPopup(false);
+      setShowTelemetry(false);
+    });
+    const offUserMarker = ctrl.onUserMarkerClick(() => {
+      setShowSheltersPanel(false);
+      setShowAssistant(false);
+      setShowAlerts(false);
+      setShowPopup(true);
+    });
     return () => {
+      offPoint();
+      offClick();
+      offUserMarker();
       ctrl.destroy();
       mapCtrlRef.current = null;
     };
   }, []);
+
+  // Track the selected shelter marker's screen position as the map pans/zooms/resizes.
+  useEffect(() => {
+    const ctrl = mapCtrlRef.current;
+    if (!ctrl || !selectedShelter || !showSelectedShelterCard) {
+      setSelectedShelterPoint(null);
+      return undefined;
+    }
+    const updatePoint = () => {
+      setSelectedShelterPoint(
+        ctrl.getLatLngContainerPoint(
+          selectedShelter.latitude,
+          selectedShelter.longitude
+        )
+      );
+    };
+    updatePoint();
+    return ctrl.onMapViewChange(updatePoint);
+  }, [selectedShelter, showSelectedShelterCard]);
 
   const redZoneFeatures = useMemo(
     () => extractRedZoneFeatures(hazardState.data),
@@ -638,10 +823,15 @@ export default function MapPage({
     [effectiveNearbyLocation, shelterBundle.shelters, hazardState.data]
   );
 
-  // Main map markers: automatically display shelters for any RED/ORANGE hazard zones on the map,
-  // plus user's in-range shelters, plus any shelter explicitly highlighted from the list.
+  // Keep all 23 shelters on the map, enriching with distance/red-zone info when available.
   const visibleMapShelters = useMemo(() => {
     const map = new Map();
+    for (const s of shelterBundle.shelters) {
+      map.set(getShelterKey(s), s);
+    }
+    for (const s of allSheltersByDistance) {
+      map.set(getShelterKey(s), s);
+    }
     for (const s of hazardZoneShelters) {
       map.set(getShelterKey(s), s);
     }
@@ -650,12 +840,14 @@ export default function MapPage({
     }
     if (selectedShelter && highlightedShelterKey) {
       const selKey = getShelterKey(selectedShelter);
-      if (selKey === highlightedShelterKey && !map.has(selKey)) {
+      if (selKey === highlightedShelterKey) {
         map.set(selKey, selectedShelter);
       }
     }
     return [...map.values()];
   }, [
+    shelterBundle.shelters,
+    allSheltersByDistance,
     hazardZoneShelters,
     nearbyState.inRangeShelters,
     selectedShelter,
@@ -683,6 +875,7 @@ export default function MapPage({
     setHighlightedShelterKey(key);
     setShowSheltersPanel(true);
     setShowPopup(false);
+    setShowTelemetry(false);
     setShowAlerts(false);
     setSearchOpen(false);
     mapCtrlRef.current?.focusShelter(shelter);
@@ -737,10 +930,12 @@ export default function MapPage({
       if (!shelter) return;
       const key = explicitKey ?? getShelterKey(shelter);
       setSelectedShelter(shelter);
+      setShowSelectedShelterCard(true);
       setHighlightedShelterKey(key);
-      // Close the full floating window, highlight the shelter, and calculate the OSRM road route.
+      // Close the Shelters list and hide "You are here"; reappear only via pointer or "Locate me".
       setShowSheltersPanel(false);
-      setShowPopup(true);
+      setShowPopup(false);
+      setShowTelemetry(false);
       void handleSelectShelter(shelter);
     },
     [handleSelectShelter]
@@ -751,6 +946,7 @@ export default function MapPage({
     setRouteLoading(false);
     setRouteNotice(null);
     setRouteInfo(null);
+    setShowSelectedShelterCard(false);
     mapCtrlRef.current?.setRoute(null);
   }, []);
 
@@ -831,22 +1027,40 @@ export default function MapPage({
       setShowSheltersPanel(false);
       setShowAssistant(false);
       setShowAlerts(false);
-      setShowPopup((prev) => !prev);
+      setShowTelemetry(false);
+      setShowPopup(true);
     } else {
       onChangeLocation?.();
     }
   }
 
+  function resetAssistantSession() {
+    aiAbortRef.current?.abort();
+    aiRequestIdRef.current += 1;
+    setAiMessages([]);
+    setAiLiveSteps([]);
+    setAiLoading(false);
+    setAiError(null);
+    setAiExcludedIds([]);
+  }
+
   function handleAssistantButtonClick() {
     setShowPopup(false);
+    setShowTelemetry(false);
     setShowSheltersPanel(false);
     setShowAlerts(false);
     setSearchOpen(false);
-    setShowAssistant((prev) => !prev);
+    setShowAssistant((prev) => {
+      const next = !prev;
+      // Always clear chat history each time AlertX AI opens (and on close).
+      resetAssistantSession();
+      return next;
+    });
   }
 
   function handleSheltersButtonClick() {
     setShowPopup(false);
+    setShowTelemetry(false);
     setShowAssistant(false);
     setShowAlerts(false);
     setSearchOpen(false);
@@ -951,7 +1165,9 @@ export default function MapPage({
     const nextOpen = !showAlerts;
     setShowAlerts(nextOpen);
     setShowSheltersPanel(false);
+    setShowAssistant(false);
     setShowPopup(false);
+    setShowTelemetry(false);
     setSearchOpen(false);
     if (nextOpen) {
       setUnreadCount(0);
@@ -971,27 +1187,28 @@ export default function MapPage({
       ? nearestPoint.zone
       : "UNAVAILABLE";
 
-  const areaLabel = nearestPoint?.district || manualLocation?.district || "Local Area";
-  const zoneDescription =
-    hazardState.data?.status === "ok" && nearestPoint
-      ? `${nearestPoint.district || "Coastal AP"} — ${nearestPoint.zone}${nearestPoint.hazard && nearestPoint.hazard !== "none" ? ` (${nearestPoint.hazard})` : ""}`
-      : "data unavailable";
+  const telemetryTimelineState =
+    !isOnline && hazardState.fromCache
+      ? "Cached"
+      : hazardState.data?.status === "ok"
+        ? "Live"
+        : "Unavailable";
 
-  const statusMessage = useMemo(() => {
-    if (hazardState.data?.status !== "ok" || !nearestPoint) {
-      const last = formatTimestamp(
-        hazardState.cachedAt ?? hazardState.data?.lastFetchedAt
-      );
-      return `Live weather & hazard telemetry unavailable (last fetched: ${last}).`;
-    }
-    const gust = nearestPoint.triggeringValues?.effectiveGust;
-    const gustText =
-      typeof gust === "number" && Number.isFinite(gust)
-        ? ` (${gust} km/h)`
-        : "";
-    const action = nearestPoint.recommendedAction || "Monitoring live telemetry.";
-    return `Current: ${nearestPoint.zone}${gustText} · ${action}`;
-  }, [hazardState.data, hazardState.cachedAt, nearestPoint]);
+  const telemetryObsTime =
+    nearestPoint?.dataTimestamp ??
+    hazardState.cachedAt ??
+    hazardState.data?.lastFetchedAt ??
+    null;
+
+  const telemetryWindSpeedKmh =
+    nearestPoint?.triggeringValues?.windSpeed10m ?? null;
+
+  const telemetryPressureHpa =
+    nearestPoint?.triggeringValues?.effectivePressure ?? null;
+
+  const areaLabel = livePosition
+    ? resolvedLocationName
+    : LOCATION_NAME_UNAVAILABLE;
 
   const telemetryUnavailable =
     !hazardState.loading &&
@@ -1034,6 +1251,10 @@ export default function MapPage({
               setSearchError(null);
             } else {
               setShowAlerts(false);
+              setShowPopup(false);
+              setShowTelemetry(false);
+              setShowAssistant(false);
+              setShowSheltersPanel(false);
             }
           }}
           onSearchChange={(val) => {
@@ -1084,19 +1305,19 @@ export default function MapPage({
             </div>
           )}
 
-          {routeLoading && (
+          {!showSelectedShelterCard && routeLoading && (
             <div className="alert-box alert-info" role="status">
               <strong>Calculating road route…</strong>
             </div>
           )}
 
-          {!routeLoading && routeNotice && (
+          {!showSelectedShelterCard && !routeLoading && routeNotice && (
             <div className="alert-box alert-warning" role="status">
               {routeNotice}
             </div>
           )}
 
-          {!routeLoading && routeInfo && (
+          {!showSelectedShelterCard && !routeLoading && routeInfo && (
             <div className="alert-box alert-info ds-route-bar" role="status">
               <div className="ds-route-bar-text">
                 <strong>{routeInfo.label}:</strong> {routeInfo.distanceKm} km
@@ -1138,6 +1359,30 @@ export default function MapPage({
           />
         )}
 
+        {showSelectedShelterCard && selectedShelter && !showSheltersPanel && !showPopup && (
+          <SelectedShelterCard
+            shelter={selectedShelter}
+            cachedGeo={shelterGeoMap[getShelterKey(selectedShelter)] ?? null}
+            routeInfo={routeInfo}
+            routeLoading={routeLoading}
+            routeNotice={routeNotice}
+            anchorPoint={selectedShelterPoint}
+            onClose={handleCloseRoute}
+          />
+        )}
+
+        {showPopup && showTelemetry && (
+          <LiveTelemetryPanel
+            timelineState={telemetryTimelineState}
+            liveObsTime={telemetryObsTime}
+            tier={zoneStatus}
+            windSpeedKmh={telemetryWindSpeedKmh}
+            pressureHpa={telemetryPressureHpa}
+            autoCloseMs={5000}
+            onClose={() => setShowTelemetry(false)}
+          />
+        )}
+
         {showPopup && (
           <PopupCard
             title="You are here"
@@ -1145,17 +1390,22 @@ export default function MapPage({
             latitude={livePosition?.latitude ?? null}
             longitude={livePosition?.longitude ?? null}
             zoneStatus={zoneStatus}
-            zoneDescription={zoneDescription}
-            statusMessage={statusMessage}
             isLiveTracking={isTrackingLive}
+            isTelemetryOpen={showTelemetry}
+            anchorPoint={userPoint}
+            reserveTelemetryTop={showTelemetry}
             shelters={
               nearestResult.shelters.length > 0
-                ? nearestResult.shelters.slice(0, 2)
-                : allSheltersByDistance.slice(0, 2)
+                ? nearestResult.shelters.slice(0, 1)
+                : allSheltersByDistance.slice(0, 1)
             }
-            emptyMessage="Allow location to see distances to the 2 nearest shelters."
+            emptyMessage="Allow location to see distance to the nearest shelter."
+            onToggleTelemetry={() => setShowTelemetry((prev) => !prev)}
             onSelectShelter={handleSelectNearestFromMainPanel}
-            onClose={() => setShowPopup(false)}
+            onClose={() => {
+              setShowTelemetry(false);
+              setShowPopup(false);
+            }}
           />
         )}
 
@@ -1164,6 +1414,7 @@ export default function MapPage({
             nearbyState={nearbyState}
             allSheltersByDistance={allSheltersByDistance}
             allShelters={shelterBundle.shelters}
+            shelterGeoMap={shelterGeoMap}
             highlightedKey={highlightedShelterKey}
             locationUnavailableReason={liveLocationError?.message ?? null}
             hasOsmSource={osmSourcePresent}
@@ -1180,7 +1431,6 @@ export default function MapPage({
             onRequestLocation={() => onChangeLocation?.()}
             onClose={() => {
               setShowSheltersPanel(false);
-              setShowPopup(true);
             }}
           />
         )}
@@ -1196,7 +1446,10 @@ export default function MapPage({
               setShowAssistant(false);
               setShowSheltersPanel(true);
             }}
-            onClose={() => setShowAssistant(false)}
+            onClose={() => {
+              resetAssistantSession();
+              setShowAssistant(false);
+            }}
           />
         )}
 
