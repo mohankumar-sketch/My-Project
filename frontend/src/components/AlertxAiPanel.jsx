@@ -57,14 +57,24 @@ function renderMessageBody(text) {
     .filter(Boolean);
 
   if (lines.length === 0) return null;
-  const hasBullets = lines.some((l) => l.startsWith("•") || l.startsWith("- "));
-  if (!hasBullets) {
+  const hasStructure = lines.some(
+    (l) => l.startsWith("•") || l.startsWith("- ") || /^\*\*[^*]+\*\*$/.test(l)
+  );
+  if (!hasStructure) {
     return <p className="ds-ai-msg-text">{text}</p>;
   }
 
   return (
     <div className="ds-ai-msg-structured">
       {lines.map((line, i) => {
+        const headingMatch = /^\*\*([^*]+)\*\*$/.exec(line);
+        if (headingMatch) {
+          return (
+            <strong key={`h-${i}`} className="ds-ai-section-heading">
+              {headingMatch[1]}
+            </strong>
+          );
+        }
         if (line.startsWith("•") || line.startsWith("- ")) {
           return (
             <div key={`b-${i}`} className="ds-ai-bullet-line">

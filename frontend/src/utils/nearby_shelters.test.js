@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   NEARBY_RADIUS_KM,
+  MAP_SHELTER_RADIUS_KM,
   computeNearbyShelters,
+  filterMapShelters,
+  getShelterHazardZone,
   getHazardZoneShelters,
   getSheltersByDistance,
   formatShelterAddress,
@@ -298,5 +301,94 @@ describe("nearby_shelters", () => {
         { name: "Chirala, Bapatla", locality: "Chirala", district: "Bapatla" }
       )
     ).toBe("Chirala, Bapatla");
+  });
+
+  it("filters map shelter icons for green, orange, red, unknown zones and exact 20 km boundary", () => {
+    const inside20 = latAtKmNorth(USER.latitude, USER.longitude, 19.9);
+    const outside20 = latAtKmNorth(USER.latitude, USER.longitude, 20.1);
+
+    const makeSquare = (lat, lon, zone, district = "Test") => ({
+      type: "Feature",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [lon - 0.05, lat - 0.05],
+            [lon + 0.05, lat - 0.05],
+            [lon + 0.05, lat + 0.05],
+            [lon - 0.05, lat + 0.05],
+            [lon - 0.05, lat - 0.05],
+          ],
+        ],
+      },
+      properties: { zone, district },
+    });
+
+    const hazardData = {
+      status: "ok",
+      zones: {
+        gridCells: {
+          type: "FeatureCollection",
+          features: [
+            makeSquare(inside20, USER.longitude, "GREEN", "NearGreen"),
+            makeSquare(outside20, USER.longitude, "GREEN", "FarGreen"),
+            makeSquare(17.5, 81.5, "ORANGE", "FarOrange"),
+            makeSquare(17.8, 81.8, "RED", "FarRed"),
+          ],
+        },
+        districts: { type: "FeatureCollection", features: [] },
+      },
+    };
+
+    const shelters = [
+      { id: "g-in", latitude: inside20, longitude: USER.longitude, district: "NearGreen" },
+      { id: "g-out", latitude: outside20, longitude: USER.longitude, district: "FarGreen" },
+      { id: "o-far", latitude: 17.5, longitude: 81.5, district: "FarOrange" },
+      { id: "r-far", latitude: 17.8, longitude: 81.8, district: "FarRed" },
+      { id: "u-far", latitude: 18.2, longitude: 82.2, district: "Uncovered" },
+    ];
+
+    expect(MAP_SHELTER_RADIUS_KM).toBe(20);
+    expect(getShelterHazardZone(shelters[0], hazardData)).toBe("GREEN");
+    expect(getShelterHazardZone(shelters[2], hazardData)).toBe("ORANGE");
+    expect(getShelterHazardZone(shelters[3], hazardData)).toBe("RED");
+    expect(getShelterHazardZone(shelters[4], hazardData)).toBe("UNKNOWN");
+    // Missing/unavailable hazard feed must NEVER be treated as GREEN.
+    expect(getShelterHazardZone(shelters[0], { status: "unavailable" })).toBe("UNKNOWN");
+
+    const withLocation = filterMapShelters({
+      shelters,
+      userLocation: USER,
+      hazardData,
+    });
+    expect(withLocation.shelters.map((s) => s.id)).toEqual([
+      "g-in",
+      "o-far",
+      "r-far",
+      "u-far",
+    ]);
+    expect(withLocation.shelters.find((s) => s.id === "u-far").hazardStatusUnknown).toBe(true);
+    expect(withLocation.shelters.find((s) => s.id === "r-far").inRedZone).toBe(true);
+
+    // Selected shelter must always be shown even if GREEN and outside 20 km.
+    const withSelectedFarGreen = filterMapShelters({
+      shelters,
+      userLocation: USER,
+      hazardData,
+      selectedKey: "g-out",
+    });
+    expect(withSelectedFarGreen.shelters.map((s) => s.id)).toContain("g-out");
+
+    // Without user location, show only ORANGE, RED, and UNKNOWN areas.
+    const noLocation = filterMapShelters({
+      shelters,
+      userLocation: null,
+      hazardData,
+    });
+    expect(noLocation.shelters.map((s) => s.id)).toEqual([
+      "o-far",
+      "r-far",
+      "u-far",
+    ]);
   });
 });

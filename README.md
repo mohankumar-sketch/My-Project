@@ -7,9 +7,10 @@ AI-powered, GIS-enabled multi-agent disaster management mobile application for c
 ## Data Integrity Rules
 
 1. **No mock, fake, placeholder, or random data** anywhere in runtime code.
-2. Only **two static data files** are allowed:
-   - `backend/data/ap_shelters.json`
-   - `backend/data/ap_districts_census.json`
+2. Only **three static data files** are maintained in `backend/data/`:
+   - `backend/data/ap_shelters.json` (`23` records: `6` real OpenStreetMap + `17` illustrative prototype entries)
+   - `backend/data/ap_districts_census.json` (`12` post-2022 coastal district GeoJSON boundaries enriched with 2011 Census PCA metadata)
+   - `backend/data/ap_census_2011_pca.json` (full Census of India 2011 Primary Census Abstract for all `13` pre-reorganization districts, `49,386,799` total population)
 3. All hazard, weather, and alert telemetry comes strictly from live sources. When a source is down, endpoints and UI report `"unavailable"` / `"data unavailable"` with the last-fetched timestamp.
 4. Unknown shelter fields stay `null`; `operationalStatus` defaults to `"unknown"`; `verificationStatus` is `"verified"` **only** when explicitly marked by the source.
 5. Never claim a shelter is open or safe without confirmation (`verificationStatus === "verified" && operationalStatus === "open"`).
@@ -195,7 +196,21 @@ Running `npm run import:shelters` generates `backend/data/shelter_coverage_repor
 - `validationIssues`: `outOfBounds`, `duplicateIds`, `nearDuplicateCoordinates`, `invalidCapacities`, `missingCoordinates`
 - `districts[]`: per-district breakdown for all 13 legacy AP districts plus any additional districts from `ap_districts_census.json` or raw exports (`totalRecords`, `completeRecords`, `incompleteRecords`, `verifiedRecords`, `unverifiedRecords`, `missingFieldsBreakdown`, `status`)
 
-**Current status:** `shelter_coverage_report.json` has not been generated yet because `backend/data/raw/` is empty.
+**Current status:** `backend/data/shelter_coverage_report.json` is generated from `backend/data/raw/` and `backend/data/ap_shelters.json` currently contains **23** records (`6` real OpenStreetMap ODbL records with `capacity: null` + `17` illustrative NDMA/World Bank/CAG 2013 prototype records). All 23 records carry `verificationStatus: "unverified"` and `operationalStatus: "unknown"`.
+
+---
+
+## Map UI & Citizen Features
+
+- **Hazard layers & boundaries:** Semi-transparent clipped contours (`GREEN` safe hull, `YELLOW`, `ORANGE`, `RED`) rendered strictly inside the live Andhra Pradesh state border.
+- **Map shelter filter (map icons only):** Shows shelter pins in `ORANGE`, `RED`, or `UNKNOWN` hazard areas, **or** within **`20 km`** (straight-line Haversine) of the user's location (with a light dashed `"20 km"` circle). Missing/unavailable hazard data renders as a grey **`?`** pin (`Status unknown`) and is never treated as `GREEN`. The Shelters list, search, and AlertX AI always use all 23 shelters.
+- **Clustering & pins (`leaflet.markercluster@2.0.0`):** Green circular cluster badges with a house icon and count; tapping zooms in and spiderfies overlapping pins at max zoom. Zoom-scaled green house pins anchor their bottom tip to the exact coordinates; the selected shelter and user location stay unclustered.
+- **Anchored info windows:**
+  - **`You are here`** (prefers sitting below the green GPS dot + dashed accuracy circle, avoids top bar/buttons/legend, hides only when the pointer leaves the map, reverse-geocoded cached location name, 1 nearest shelter, `Live telemetry` 6-card panel with 5 s auto-close and `People in zone (2011)` from PCA data).
+  - **`Located here`** (blue pointer dropped on searched places/districts with live Open-Meteo weather, hazard status, `"Unconfirmed"` for missing fields, and nearest shelter).
+  - **`SelectedShelterCard`** (replaces duplicate tooltips, anchors to the shelter pin with `Locate`, `Route`, and Google Maps driving `Directions`; tapping `Locate` or a map pin never draws a route; clicking `Route` closes all windows and shows the route line + persistent top route bar with `✕`; tapping `My location` clears all routes).
+- **Expandable Shelters window:** Slide-down rows revealing `Location`, `Distance`, `Beds`, `Capacity`, `Facilities`, `Status` (using `"Unconfirmed"` for missing values), and `Locate` / `Route` / `Directions`.
+- **Transparent severity notifications:** Blue transparent for warnings (offline/telemetry/GPS), red transparent for IMD/danger alerts, and plain transparent for normal popups (with close `✕` buttons).
 
 ---
 
@@ -209,7 +224,9 @@ Running `npm run import:shelters` generates `backend/data/shelter_coverage_repor
 | `GET /api/alerts?district=` | No | Deduplicated live `IMD` CAP alerts and `computed` zone-change alerts with `source`, `timestamp`, `severity`, `recommendedAction`, and FCM `pushStatus` | `200`, `503` (both feeds down) |
 | `POST /api/alerts/devices` | Bearer JWT | Register Android FCM token (`{ token, district?, latitude?, longitude? }`) | `201`, `400`, `401`, `503` |
 | `POST /api/alerts/sos` | No | Record emergency SOS with real finite `{ latitude, longitude, accuracy?, district?, note? }`; optionally pushes to `FCM_SOS_TOPIC` | `201`, `400` |
+| `GET /api/shelters` | No | Loaded shelters as a GeoJSON `FeatureCollection` with metadata (`count`, `source`, `lastUpdated`) | `200`, `503` (0 shelters) |
 | `GET /api/shelters/regions` | No | Districts and mandals derived strictly from loaded `ap_districts_census.json` and `ap_shelters.json` | `200` |
+| `POST /api/assistant/chat` | No (rate-limited) | Rule-based AlertX AI (no LLM / no API key); supports NDJSON progress streaming (`stream: true`) | `200`, `400`, `429` |
 | `POST /api/auth/register` | No (rate-limited) | Register user (`{ name, email, password }`), hashes password with `bcrypt`, returns JWT + public user | `201`, `400`, `409`, `429`, `503` |
 | `POST /api/auth/login` | No (rate-limited) | Authenticate user (`{ email, password }`), returns JWT + public user | `200`, `400`, `401`, `429`, `503` |
 | `GET /api/auth/me` | Bearer JWT | Verify token and return current user profile | `200`, `401`, `503` |
@@ -275,20 +292,19 @@ CMD ["node", "server.js"]
 
 ## AlertX AI
 
-AlertX includes a rule-based decision-support assistant (`POST /api/assistant/chat`) that requires **no LLM and no API key**. It parses user messages (`emergency`, `unsupported_disaster`, `another_shelter`, `find_shelter`, `greeting`, `unrelated`), checks live hazard zones from Open-Meteo, uses all **23** loaded shelters in `ap_shelters.json` (`6` real OpenStreetMap + `17` labeled illustrative prototype records, all marked `unverified` / `unknown`), excludes shelters inside `RED` zones, prefers clear shelters over `ORANGE` zones, compares live OSRM road routes (`8 s` timeout), streams live progress steps (`"Finding your location..."`, `"Checking hazard zones..."`, `"Screening shelters against hazard zones..."`, `"Comparing road routes to shelters..."`), and draws the chosen route directly on the map.
+AlertX includes a rule-based decision-support assistant (`POST /api/assistant/chat`) that requires **no LLM and no API key**. It matches the Shelters window size and position (scrolling messages, input fixed at bottom), clears chat history each time it opens, parses user messages (`emergency`, `unsupported_disaster`, `another_shelter`, `find_shelter`, `greeting`, `unrelated`), checks live hazard zones from Open-Meteo, uses all **23** loaded shelters in `ap_shelters.json` (while restricting **emergency** replies strictly to the **6 real OpenStreetMap** shelters), excludes shelters inside `RED` zones, prefers clear shelters over `ORANGE` zones, compares live OSRM road routes (`8 s` timeout), streams live progress steps (`"Finding your location..."`, `"Checking hazard zones..."`, `"Screening shelters against hazard zones..."`, `"Comparing road routes to shelters..."`), formats replies with bold section headings (**Shelter**, **Distance and ETA**, **Warning**, **Next step** — omitting empty sections, keeping **`Call 112 now.`** first in emergencies), and draws the chosen route directly on the map.
 
 ## Known Data Gaps
 
-Because ALERTX forbids fabricated or sample data, the following real-world inputs are currently missing and must be supplied before full live operation:
+Because ALERTX forbids invented or silently guessed data, the following real-world gaps remain and are surfaced explicitly in the app:
 
-1. **District Census & Geometry (`backend/data/ap_districts_census.json`):** `districts` is currently empty (`0` districts). Until official population counts and GeoJSON `Polygon`/`MultiPolygon` boundaries are loaded, Open-Meteo grid derivation yields `0` points and reports `status: "unavailable"`.
-2. **Official Shelter Inventory (`backend/data/ap_shelters.json` & `backend/data/raw/`):** `shelters` is currently empty (`0` records), and `shelter_coverage_report.json` has not been generated yet. All **13 legacy AP districts** currently have **zero records**:
-   - Coastal (9): `Srikakulam`, `Vizianagaram`, `Visakhapatnam`, `East Godavari`, `West Godavari`, `Krishna`, `Guntur`, `Prakasam`, `Sri Potti Sriramulu Nellore`
-   - Inland (4): `Chittoor`, `Kadapa`, `Anantapur`, `Kurnool`
-   - Plus the **13 districts created in the April 2022 AP reorganization** (`Parvathipuram Manyam`, `Alluri Sitharama Raju`, `Anakapalli`, `Kakinada`, `Dr. B.R. Ambedkar Konaseema`, `Eluru`, `NTR`, `Bapatla`, `Palnadu`, `Tirupati`, `Annamayya`, `Sri Sathya Sai`, `Nandyal`) are not yet populated.
-3. **Shelter Verification & Operational Fields:** Any imported shelters without explicit `capacity`, `facilities`, `operationalStatus`, or `verificationStatus` remain `null` / `"unknown"` / `"unverified"` and are surfaced with `"capacity unknown"` and `"status unconfirmed"` notices.
-4. **Optional External Credentials:**
+1. **Post-2022 District Population Splits (`backend/data/ap_districts_census.json`):** All `12` coastal district GeoJSON polygons are loaded, and the full `13`-district **2011 Census PCA** dataset (`49,386,799` total) is stored in `backend/data/ap_census_2011_pca.json`. Four districts match directly (`Srikakulam`, `Vizianagaram`, `Prakasam`, `Sri Potti Sriramulu Nellore`). The remaining `8` reorganized post-2022 coastal districts keep `population: null` (with undivided 2011 totals saved in `census2011UndividedPopulation`) so totals are never double-counted; **`People in zone (2011)`** shows `Unavailable` for those districts until official mandal-level splits are imported.
+2. **Shelter Inventory (`backend/data/ap_shelters.json`):** Contains **`23`** records total:
+   - **`6`** real community-mapped OpenStreetMap (ODbL) shelters (`capacity: null`, `verificationStatus: "unverified"`, `operationalStatus: "unknown"`).
+   - **`17`** illustrative prototype records based on published district-level program figures (NDMA/World Bank/CAG 2013) — **not live APSDMA GIS data**. Emergency AlertX AI replies exclude these 17 records and use only the 6 OpenStreetMap shelters.
+   - `beds`, `mandal`, `village`, and `facilities` are currently missing across all 23 records and display as **`"Unconfirmed"`**; `capacity` is `null` for the 6 OSM shelters.
+3. **Optional External Credentials:**
    - `JWT_SECRET` must be set locally for `/api/auth` and `POST /api/alerts/devices`.
    - Firebase Admin credentials (`FIREBASE_SERVICE_ACCOUNT_PATH` / `FIREBASE_SERVICE_ACCOUNT_JSON`) and `frontend/android/app/google-services.json` are not included; FCM push status reports `"unavailable"` until configured.
-   - `VITE_ORS_API_KEY` is optional; without it, online routing uses public OSRM and offline routing uses Haversine straight-line fallback (`"approximate, not road route"`).
-5. **Persistence & Android Verification:** User/device/SOS stores are in-memory, and on-device visual verification across `360×640`–`412×915` Android screens plus Gradle APK compilation require a local Android Studio / SDK environment.
+   - `VITE_ORS_API_KEY` is optional; without it, online routing uses public OSRM and offline routing uses Haversine straight-line fallback (`"not a road route"`).
+4. **Persistence & On-Device Checks:** User/device/SOS stores are in-memory, and native Android APK compilation + physical-device testing require a local Android Studio / SDK environment.

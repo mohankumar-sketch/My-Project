@@ -12,6 +12,7 @@ import {
 } from "./route_calculator.js";
 
 export const NEARBY_RADIUS_KM = 15;
+export const MAP_SHELTER_RADIUS_KM = 20;
 export const MAX_PANEL_SHELTERS = 5;
 export const LOCATION_THROTTLE_MS = 5_000;
 export const LOCATION_MIN_MOVE_M = 100;
@@ -532,4 +533,168 @@ export function clusterShelters(
   }
 
   return { markers, clusters };
+}
+
+const ZONE_SEVERITY_RANK = Object.freeze({
+  GREEN: 1,
+  ORANGE: 2,
+  RED: 3,
+});
+
+function defaultShelterKey(shelter, idx = 0) {
+  return (
+    shelter?.id ??
+    `${shelter?.name ?? "shelter"}-${shelter?.latitude ?? idx}-${shelter?.longitude ?? idx}`
+  );
+}
+
+/**
+ * Classifies a shelter's live hazard zone strictly from hazardData polygons.
+ * Never treats missing/unavailable hazard data as GREEN — returns "UNKNOWN".
+ */
+export function getShelterHazardZone(shelter, hazardData = null) {
+  if (
+    !hazardData ||
+    hazardData.status !== "ok" ||
+    !isFiniteNumber(shelter?.latitude) ||
+    !isFiniteNumber(shelter?.longitude)
+  ) {
+    return "UNKNOWN";
+  }
+
+  const grid = Array.isArray(hazardData?.zones?.gridCells?.features)
+    ? hazardData.zones.gridCells.features
+    : [];
+  const districts = Array.isArray(hazardData?.zones?.districts?.features)
+    ? hazardData.zones.districts.features
+    : [];
+
+  const pt = turfPoint([shelter.longitude, shelter.latitude]);
+
+  const checkCollection = (features) => {
+    let bestZone = null;
+    let bestRank = 0;
+    for (const f of features) {
+      if (!f?.geometry) continue;
+      try {
+        if (!turfBooleanIntersects(pt, f)) continue;
+      } catch {
+        continue;
+      }
+      const z = f?.properties?.zone;
+      const rank = ZONE_SEVERITY_RANK[z] ?? 0;
+      if (rank === 0) {
+        if (bestZone === null) bestZone = "UNKNOWN";
+      } else if (rank > bestRank) {
+        bestRank = rank;
+        bestZone = z;
+      }
+    }
+    return bestZone;
+  };
+
+  const gridResult = grid.length > 0 ? checkCollection(grid) : null;
+  if (gridResult) return gridResult;
+
+  const districtResult = districts.length > 0 ? checkCollection(districts) : null;
+  if (districtResult) return districtResult;
+
+  // Fallback check: match by shelter's district property when geometry didn't cover the point.
+  if (typeof shelter?.district === "string" && shelter.district.trim()) {
+    const target = shelter.district.trim().toLowerCase();
+    const matched = districts.find(
+      (f) => String(f?.properties?.district || "").trim().toLowerCase() === target
+    );
+    const z = matched?.properties?.zone;
+    if (z === "RED" || z === "ORANGE" || z === "GREEN") return z;
+  }
+
+  return "UNKNOWN";
+}
+
+/**
+ * Filters shelter icons strictly for the map:
+ * - Always show shelters in ORANGE, RED, or UNKNOWN hazard areas.
+ * - When userLocation is available, also show any shelter within radiusKm (straight-line).
+ * - Always include the currently selected shelter (selectedKey).
+ * Does NOT alter the full 23-shelter list used by Shelters window, search, or AlertX AI.
+ */
+export function filterMapShelters({
+  shelters = [],
+  userLocation = null,
+  hazardData = null,
+  radiusKm = MAP_SHELTER_RADIUS_KM,
+  selectedKey = null,
+  getKey = defaultShelterKey,
+} = {}) {
+  const hasLocation = isValidLocation(userLocation);
+  const visible = [];
+  const counts = {
+    total: 0,
+    red: 0,
+    orange: 0,
+    green: 0,
+    unknown: 0,
+    withinRadius: 0,
+  };
+
+  if (!Array.isArray(shelters) || shelters.length === 0) {
+    return { shelters: visible, counts };
+  }
+
+  for (let i = 0; i < shelters.length; i += 1) {
+    const shelter = shelters[i];
+    if (!isFiniteNumber(shelter?.latitude) || !isFiniteNumber(shelter?.longitude)) {
+      continue;
+    }
+
+    const key = getKey(shelter, i);
+    const hazardZone = getShelterHazardZone(shelter, hazardData);
+    const hazardStatusUnknown = hazardZone === "UNKNOWN";
+    const inRedZone = hazardZone === "RED";
+    const distanceKm = hasLocation
+      ? haversineKm(
+          userLocation.latitude,
+          userLocation.longitude,
+          shelter.latitude,
+          shelter.longitude
+        )
+      : null;
+    const withinRadius = distanceKm !== null && distanceKm <= radiusKm;
+    const isSelected = Boolean(selectedKey && key === selectedKey);
+
+    const qualifies =
+      isSelected ||
+      hazardZone === "RED" ||
+      hazardZone === "ORANGE" ||
+      hazardZone === "UNKNOWN" ||
+      withinRadius;
+
+    if (!qualifies) continue;
+
+    counts.total += 1;
+    if (hazardZone === "RED") counts.red += 1;
+    else if (hazardZone === "ORANGE") counts.orange += 1;
+    else if (hazardZone === "GREEN") counts.green += 1;
+    else counts.unknown += 1;
+    if (withinRadius) counts.withinRadius += 1;
+
+    visible.push({
+      ...shelter,
+      hazardZone,
+      hazardStatusUnknown,
+      inRedZone,
+      distanceKm: distanceKm !== null ? Number(distanceKm.toFixed(2)) : null,
+      withinMapRadius: withinRadius,
+      statusNote: inRedZone
+        ? "Inside red zone, not recommended"
+        : hazardStatusUnknown
+          ? "Status unknown"
+          : shelter?.safetyConfirmed
+            ? "Verified open"
+            : "Operational status unconfirmed",
+    });
+  }
+
+  return { shelters: visible, counts };
 }

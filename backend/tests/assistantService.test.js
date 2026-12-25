@@ -152,17 +152,16 @@ describe("assistantService (Phase 2 rules)", () => {
     });
 
     assert.match(res.reply, /^Call 112 now\./);
-    assert.ok(res.reply.includes("• Shelter:"));
-    assert.ok(res.reply.includes("• Distance:"));
-    assert.ok(res.reply.includes("• ETA:"));
-    assert.ok(res.reply.includes("• Warning:"));
-    assert.ok(res.reply.includes("• Next action:"));
+    assert.ok(res.reply.includes("**Shelter**"));
+    assert.ok(res.reply.includes("**Distance and ETA**"));
+    assert.ok(res.reply.includes("**Warning**"));
+    assert.ok(res.reply.includes("**Next step**"));
     assert.ok(res.reply.includes("vehicle"));
     assert.ok(res.reply.includes("Status unconfirmed"));
     assert.ok(res.chosenShelter);
   });
 
-  it("uses only non-sample OpenStreetMap shelters in emergency replies and labels sample shelters elsewhere", async () => {
+  it("uses only non-sample OpenStreetMap shelters in emergency replies", async () => {
     const mixedShelters = {
       type: "FeatureCollection",
       features: [
@@ -201,8 +200,12 @@ describe("assistantService (Phase 2 rules)", () => {
       nowMs: TEST_NOW,
     });
     assert.equal(nonEmergency.chosenShelter.id, "SAMPLE-NEAR");
-    assert.match(nonEmergency.reply, /Sample - not a real shelter/);
-    assert.ok(nonEmergency.reply.includes("• Shelter:"));
+    assert.doesNotMatch(nonEmergency.reply, /Sample - not a real shelter/);
+    assert.ok(nonEmergency.reply.includes("**Shelter**"));
+    assert.ok(nonEmergency.reply.includes("**Distance and ETA**"));
+    assert.ok(nonEmergency.reply.includes("**Next step**"));
+    // Empty Warning section must be omitted when no warnings apply.
+    assert.ok(!nonEmergency.reply.includes("**Warning**"));
 
     const emergency = await planAssistantResponse({
       message: "I am trapped",

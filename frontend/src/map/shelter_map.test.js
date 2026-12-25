@@ -3,6 +3,10 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("leaflet", () => ({
   default: {},
 }));
+vi.mock("leaflet.markercluster", () => ({
+  MarkerClusterGroup: class {},
+}));
+vi.mock("leaflet.markercluster/dist/MarkerCluster.Default.css", () => ({}));
 
 import {
   buildShelterPopupHtml,
@@ -30,7 +34,7 @@ describe("shelter_map helpers", () => {
     expect(html).toContain("Guntur / Repalle");
     expect(html).toContain("Unknown");
     expect(html).toContain("Water, Toilets");
-    expect(html).toContain("APSDMA");
+    expect(html).not.toContain("Source:");
     expect(html).toContain("Unverified");
     expect(html).toContain("status unconfirmed");
   });
@@ -66,40 +70,63 @@ describe("shelter_map helpers", () => {
     expect(verifiedOpen.dashArray).toBeUndefined();
   });
 
-  it("builds dotted home SVG icons colored by verification and dimmed in red zones", () => {
-    const verifiedSvg = buildShelterIconSvg({ verificationStatus: "verified" });
-    const unverifiedSvg = buildShelterIconSvg({ verificationStatus: "unverified" });
+  it("builds green house-shaped pin SVG icons anchored at the bottom tip and dimmed in red zones", () => {
+    const svg = buildShelterIconSvg({ verificationStatus: "unverified" });
     const redDimmedSvg = buildShelterIconSvg(
       { verificationStatus: "verified" },
       { inRedZone: true }
     );
 
-    expect(verifiedSvg).toContain("stroke-dasharray");
-    expect(verifiedSvg).toContain("#16A34A");
-    expect(verifiedSvg).not.toContain(">?<");
-
-    expect(unverifiedSvg).toContain("stroke-dasharray");
-    expect(unverifiedSvg).toContain("#6B7280");
-    expect(unverifiedSvg).toContain(">?<");
-
+    expect(svg).toContain("#16A34A");
+    expect(svg).toContain("viewBox=\"0 0 32 42\"");
+    expect(svg).toContain("16 40.5");
     expect(redDimmedSvg).toContain("opacity:0.4");
 
     const markerOpts = buildShelterMarkerIconOptions(
       { verificationStatus: "unverified" },
-      { inRedZone: true }
+      { inRedZone: true, zoom: 12 }
     );
-    expect(markerOpts.iconSize).toEqual([20, 20]);
+    expect(markerOpts.iconSize).toEqual([28, 36]);
+    expect(markerOpts.iconAnchor).toEqual([14, 35]);
     expect(markerOpts.className).toContain("ds-shelter-svg-marker--red");
+
+    const zoomedOutOpts = buildShelterMarkerIconOptions(
+      { verificationStatus: "unverified" },
+      { zoom: 7 }
+    );
+    expect(zoomedOutOpts.iconSize).toEqual([12, 16]);
+    expect(zoomedOutOpts.iconAnchor).toEqual([6, 15]);
+
+    const midZoomOpts = buildShelterMarkerIconOptions(
+      { verificationStatus: "unverified" },
+      { zoom: 9 }
+    );
+    expect(midZoomOpts.iconSize).toEqual([16, 21]);
+    expect(midZoomOpts.iconAnchor).toEqual([8, 20]);
+
+    const highlightedZoomOutOpts = buildShelterMarkerIconOptions(
+      { verificationStatus: "verified" },
+      { highlighted: true, zoom: 7 }
+    );
+    expect(highlightedZoomOutOpts.iconSize).toEqual([16, 21]);
+    expect(highlightedZoomOutOpts.iconAnchor).toEqual([8, 20]);
 
     const highlightedOpts = buildShelterMarkerIconOptions(
       { verificationStatus: "verified" },
-      { highlighted: true }
+      { highlighted: true, zoom: 13 }
     );
-    expect(highlightedOpts.iconSize).toEqual([26, 26]);
+    expect(highlightedOpts.iconSize).toEqual([34, 44]);
+    expect(highlightedOpts.iconAnchor).toEqual([17, 43]);
     expect(highlightedOpts.className).toContain("ds-shelter-svg-marker--highlighted");
     expect(highlightedOpts.html).toContain("#2563EB");
 
+    const unknownSvg = buildShelterIconSvg({ hazardStatusUnknown: true });
+    expect(unknownSvg).toContain("#6B7280");
+    expect(unknownSvg).toContain(">?<");
+
     const clusterOpts = buildClusterIconOptions({ count: 62, anyInRedZone: false });
     expect(clusterOpts.html).toContain("62");
+    expect(clusterOpts.html).toContain("ds-shelter-cluster-badge");
+    expect(clusterOpts.html).toContain("<svg");
   });
 });

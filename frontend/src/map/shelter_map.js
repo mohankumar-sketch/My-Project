@@ -6,15 +6,15 @@
 // - Route polyline (solid for road route, dashed for approximate straight-line fallback)
 
 import L from "leaflet";
+import { MarkerClusterGroup } from "leaflet.markercluster";
+import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import {
   TIER_STYLES,
   composeHazardLayers,
 } from "./hazard_polygons.js";
-import {
-  NEARBY_RADIUS_KM,
-  CLUSTER_THRESHOLD,
-  clusterShelters,
-} from "../utils/nearby_shelters.js";
+import { MAP_SHELTER_RADIUS_KM } from "../utils/nearby_shelters.js";
+
+export const SMALL_PIN_MAX_ZOOM = 10;
 
 export const NEARBY_RADIUS_CIRCLE_STYLE = Object.freeze({
   color: "#2563EB",
@@ -78,20 +78,12 @@ export function buildShelterPopupHtml(shelter) {
     Array.isArray(shelter?.facilities) && shelter.facilities.length > 0
       ? shelter.facilities.join(", ")
       : "Not listed";
-  const sourceText = shelter?.dataSource || "Unknown";
   const isVerified = shelter?.verificationStatus === "verified";
-  const isSample =
-    Boolean(shelter?.isSample) ||
-    String(shelter?.dataSource ?? "").toLowerCase().includes("illustrative");
 
   const badgeStyle = isVerified
     ? "background:#dcfce7;color:#166534;border:1px solid #86efac;"
     : "background:#f3f4f6;color:#374151;border:1px solid #d1d5db;";
   const badgeLabel = isVerified ? "Verified" : "Unverified";
-
-  const sampleBanner = isSample
-    ? `<div style="margin-bottom:5px;padding:3px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:11px;font-weight:700;">Sample - not a real shelter</div>`
-    : "";
 
   const statusNote = inRedZone
     ? `<div style="margin-top:6px;padding:4px 6px;border-radius:4px;background:#fee2e2;color:#b91c1c;border:1px solid #f87171;font-size:12px;"><strong>Inside red zone, not recommended</strong></div>`
@@ -101,7 +93,6 @@ export function buildShelterPopupHtml(shelter) {
 
   return [
     `<div style="min-width:190px;line-height:1.4;font-size:13px;">`,
-    sampleBanner,
     `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">`,
     `<strong>${escapeHtml(name)}</strong>`,
     `<span style="padding:1px 6px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;${badgeStyle}">${badgeLabel}</span>`,
@@ -109,36 +100,50 @@ export function buildShelterPopupHtml(shelter) {
     `<div><strong>Location:</strong> ${escapeHtml(locationText)}</div>`,
     `<div><strong>Capacity:</strong> ${escapeHtml(capacityText)}</div>`,
     `<div><strong>Facilities:</strong> ${escapeHtml(facilitiesText)}</div>`,
-    `<div><strong>Source:</strong> ${escapeHtml(sourceText)}</div>`,
     statusNote,
     `</div>`,
   ].join("");
 }
 
+export function getShelterPinDimensions({ highlighted = false, zoom = 12 } = {}) {
+  const z = typeof zoom === "number" ? zoom : 12;
+  if (z <= 7) {
+    return highlighted ? { width: 16, height: 21 } : { width: 12, height: 16 };
+  }
+  if (z <= 9) {
+    return highlighted ? { width: 22, height: 29 } : { width: 16, height: 21 };
+  }
+  if (z <= 11) {
+    return highlighted ? { width: 28, height: 36 } : { width: 22, height: 28 };
+  }
+  return highlighted ? { width: 34, height: 44 } : { width: 28, height: 36 };
+}
+
 export function buildShelterIconSvg(
   shelter,
-  { inRedZone = false, highlighted = false } = {}
+  { inRedZone = false, highlighted = false, zoom = 12 } = {}
 ) {
-  const isVerified = shelter?.verificationStatus === "verified";
   const dimmed = Boolean(inRedZone || shelter?.inRedZone);
-  const stroke = isVerified ? "#16A34A" : "#6B7280";
-  const fill = isVerified ? "rgba(22,163,74,0.12)" : "rgba(107,114,128,0.10)";
+  const statusUnknown = Boolean(shelter?.hazardStatusUnknown);
   const opacity = dimmed && !highlighted ? "0.4" : "1";
-  const size = highlighted ? 26 : 20;
-
-  const unknownBadge = isVerified
-    ? ""
-    : `<circle cx="15.5" cy="4.5" r="3.6" fill="#ffffff" stroke="#6B7280" stroke-width="1"/><text x="15.5" y="6.8" text-anchor="middle" font-size="6.2" font-weight="700" font-family="system-ui,sans-serif" fill="#374151">?</text>`;
+  const { width, height } = getShelterPinDimensions({ highlighted, zoom });
+  const pinColor = statusUnknown ? "#6B7280" : "#16A34A";
 
   const highlightRing = highlighted
-    ? `<circle cx="10" cy="10" r="9.2" fill="rgba(37,99,235,0.14)" stroke="#2563EB" stroke-width="1.3"/>`
+    ? `<circle cx="16" cy="40" r="3.8" fill="rgba(37,99,235,0.28)" stroke="#2563EB" stroke-width="1.3"/>`
+    : "";
+
+  const pinStroke = highlighted ? "#2563EB" : "#FFFFFF";
+  const pinStrokeWidth = highlighted ? "2.4" : "2";
+  const unknownBadge = statusUnknown
+    ? `<circle cx="25" cy="7" r="5.5" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.2"/><text x="25" y="10.2" text-anchor="middle" font-size="8.2" font-weight="800" font-family="system-ui,sans-serif" fill="#374151">?</text>`
     : "";
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 20 20" style="opacity:${opacity};display:block;" aria-hidden="true">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 32 42" style="opacity:${opacity};display:block;filter:drop-shadow(0 2px 4px rgba(15,23,42,0.28));" aria-hidden="true">` +
     highlightRing +
-    `<path d="M3 9.5L10 3.5L17 9.5V16.8H3V9.5Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-dasharray="2.1 1.6" stroke-linejoin="round" stroke-linecap="round"/>` +
-    `<path d="M8 16.8V12.5H12V16.8" fill="none" stroke="${stroke}" stroke-width="1.2" stroke-dasharray="1.8 1.4" stroke-linejoin="round"/>` +
+    `<path d="M16 40.5C16 40.5 29.5 26.2 29.5 15.8C29.5 8.2 23.5 2 16 2C8.5 2 2.5 8.2 2.5 15.8C2.5 26.2 16 40.5 16 40.5Z" fill="${pinColor}" stroke="${pinStroke}" stroke-width="${pinStrokeWidth}" stroke-linejoin="round"/>` +
+    `<path d="M9.5 16.5L16 10.6L22.5 16.5V22.8H18.4V18.2H13.6V22.8H9.5V16.5Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.6" stroke-linejoin="round"/>` +
     unknownBadge +
     `</svg>`
   );
@@ -147,8 +152,11 @@ export function buildShelterIconSvg(
 export function buildShelterMarkerIconOptions(shelter, options = {}) {
   const dimmed = Boolean(options.inRedZone || shelter?.inRedZone);
   const highlighted = Boolean(options.highlighted);
-  const size = highlighted ? 26 : 20;
-  const anchor = size / 2;
+  const { width, height } = getShelterPinDimensions({
+    highlighted,
+    zoom: options.zoom,
+  });
+  // Exact bottom tip of the pin anchors directly on the shelter's [lat, lon].
   return {
     className: [
       "ds-shelter-svg-marker",
@@ -158,19 +166,24 @@ export function buildShelterMarkerIconOptions(shelter, options = {}) {
       .filter(Boolean)
       .join(" "),
     html: buildShelterIconSvg(shelter, options),
-    iconSize: [size, size],
-    iconAnchor: [anchor, anchor],
+    iconSize: [width, height],
+    iconAnchor: [width / 2, height - 1],
   };
 }
 
 export function buildClusterIconOptions(cluster) {
   const count = cluster?.count ?? 0;
   const anyRed = Boolean(cluster?.anyInRedZone);
+  const size = count >= 100 ? 48 : count >= 10 ? 44 : 40;
+  const houseSvg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 20 20" aria-hidden="true">` +
+    `<path d="M2.5 9.8L10 3L17.5 9.8V17.2H12.5V12.2H7.5V17.2H2.5V9.8Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.6" stroke-linejoin="round"/>` +
+    `</svg>`;
   return {
     className: `ds-shelter-cluster-marker ${anyRed ? "ds-shelter-cluster-marker--red" : ""}`,
-    html: `<span class="ds-shelter-cluster-pill">${escapeHtml(String(count))}</span>`,
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
+    html: `<span class="ds-shelter-cluster-badge">${houseSvg}<span class="ds-shelter-cluster-count">${escapeHtml(String(count))}</span></span>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
   };
 }
 
@@ -228,13 +241,44 @@ export function createShelterMap(container, options = {}) {
   const stateBorderLayer = L.layerGroup().addTo(map);
   const radiusCircleLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
-  const sheltersLayer = L.layerGroup().addTo(map);
+  const sheltersLayer =
+    typeof MarkerClusterGroup === "function"
+      ? new MarkerClusterGroup({
+          showCoverageOnHover: false,
+          zoomToBoundsOnClick: true,
+          spiderfyOnMaxZoom: true,
+          spiderfyDistanceMultiplier: 1.5,
+          maxClusterRadius: 48,
+          iconCreateFunction: (cluster) => {
+            const children = cluster.getAllChildMarkers();
+            const anyInRedZone = children.some((m) => Boolean(m?.options?.inRedZone));
+            return L.divIcon(
+              buildClusterIconOptions({
+                count: cluster.getChildCount(),
+                anyInRedZone,
+              })
+            );
+          },
+        }).addTo(map)
+      : L.layerGroup().addTo(map);
+  // Selected shelter renders outside the cluster group so it is always separate, larger, and on top.
+  const selectedShelterLayer = L.layerGroup().addTo(map);
   const userLayer = L.layerGroup().addTo(map);
+  const searchedLayer = L.layerGroup().addTo(map);
 
   const zonesLayer = L.featureGroup([greenHullLayer, yellowLayer, orangeLayer, redLayer]);
   let radiusCircle = null;
+  let radiusLabelMarker = null;
 
-  function setUserRadiusCircle(position, { visible = true, radiusKm = NEARBY_RADIUS_KM } = {}) {
+  function syncRadiusLabelVisibility() {
+    if (!radiusLabelMarker) return;
+    const z = typeof map.getZoom === "function" ? map.getZoom() : 12;
+    if (typeof radiusLabelMarker.setOpacity === "function") {
+      radiusLabelMarker.setOpacity(z <= 8 ? 0 : 1);
+    }
+  }
+
+  function setUserRadiusCircle(position, { visible = true, radiusKm = MAP_SHELTER_RADIUS_KM } = {}) {
     if (
       !visible ||
       !position ||
@@ -243,11 +287,14 @@ export function createShelterMap(container, options = {}) {
     ) {
       radiusCircleLayer.clearLayers();
       radiusCircle = null;
+      radiusLabelMarker = null;
       return;
     }
 
     const latLng = [position.latitude, position.longitude];
     const radiusMeters = radiusKm * 1000;
+    const labelLatLng = [position.latitude + radiusKm / 111.32, position.longitude];
+
     if (radiusCircle) {
       radiusCircle.setLatLng(latLng);
       radiusCircle.setRadius(radiusMeters);
@@ -257,6 +304,23 @@ export function createShelterMap(container, options = {}) {
         radius: radiusMeters,
       }).addTo(radiusCircleLayer);
     }
+
+    if (radiusLabelMarker) {
+      radiusLabelMarker.setLatLng(labelLatLng);
+    } else {
+      radiusLabelMarker = L.marker(labelLatLng, {
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: -100,
+        icon: L.divIcon({
+          className: "ds-radius-label-marker",
+          html: `<span class="ds-radius-label-pill">${escapeHtml(String(radiusKm))} km</span>`,
+          iconSize: [52, 20],
+          iconAnchor: [26, 10],
+        }),
+      }).addTo(radiusCircleLayer);
+    }
+    syncRadiusLabelVisibility();
   }
 
   function setStateBoundary(featureOrGeoJson) {
@@ -280,8 +344,13 @@ export function createShelterMap(container, options = {}) {
   let userAccuracyCircle = null;
   let hasCenteredOnUser = false;
   let currentUserPosition = null;
+  let searchedMarker = null;
+  let searchedHalo = null;
+  let currentSearchedPosition = null;
   const userPointListeners = new Set();
   const userMarkerClickListeners = new Set();
+  const searchedPointListeners = new Set();
+  const searchedMarkerClickListeners = new Set();
 
   function getLatLngContainerPoint(latitude, longitude) {
     if (typeof latitude !== "number" || typeof longitude !== "number") {
@@ -305,8 +374,16 @@ export function createShelterMap(container, options = {}) {
     );
   }
 
+  function getSearchedContainerPoint() {
+    if (!currentSearchedPosition) return null;
+    return getLatLngContainerPoint(
+      currentSearchedPosition.latitude,
+      currentSearchedPosition.longitude
+    );
+  }
+
   function onMapViewChange(cb) {
-    if (typeof cb !== "function") return () => {};
+    if (typeof cb !== "function") return () => { };
     map.on("move zoom resize moveend zoomend", cb);
     return () => {
       map.off("move zoom resize moveend zoomend", cb);
@@ -314,17 +391,24 @@ export function createShelterMap(container, options = {}) {
   }
 
   function emitUserPoint() {
-    if (userPointListeners.size === 0) return;
-    const pt = getUserContainerPoint();
-    for (const cb of userPointListeners) {
-      cb(pt);
+    if (userPointListeners.size > 0) {
+      const pt = getUserContainerPoint();
+      for (const cb of userPointListeners) {
+        cb(pt);
+      }
+    }
+    if (searchedPointListeners.size > 0) {
+      const sPt = getSearchedContainerPoint();
+      for (const cb of searchedPointListeners) {
+        cb(sPt);
+      }
     }
   }
 
   map.on("move zoom resize moveend zoomend", emitUserPoint);
 
   function onUserPointChange(cb) {
-    if (typeof cb !== "function") return () => {};
+    if (typeof cb !== "function") return () => { };
     userPointListeners.add(cb);
     cb(getUserContainerPoint());
     return () => {
@@ -332,8 +416,79 @@ export function createShelterMap(container, options = {}) {
     };
   }
 
+  function onSearchedPointChange(cb) {
+    if (typeof cb !== "function") return () => { };
+    searchedPointListeners.add(cb);
+    cb(getSearchedContainerPoint());
+    return () => {
+      searchedPointListeners.delete(cb);
+    };
+  }
+
+  function onSearchedMarkerClick(cb) {
+    if (typeof cb !== "function") return () => { };
+    searchedMarkerClickListeners.add(cb);
+    return () => {
+      searchedMarkerClickListeners.delete(cb);
+    };
+  }
+
+  function setSearchedLocation(place, { pan = false, zoom = 13 } = {}) {
+    if (
+      !place ||
+      typeof place.latitude !== "number" ||
+      typeof place.longitude !== "number"
+    ) {
+      searchedLayer.clearLayers();
+      searchedMarker = null;
+      searchedHalo = null;
+      currentSearchedPosition = null;
+      emitUserPoint();
+      return;
+    }
+
+    currentSearchedPosition = place;
+    const latLng = [place.latitude, place.longitude];
+
+    if (searchedHalo) {
+      searchedHalo.setLatLng(latLng);
+    } else {
+      searchedHalo = L.circleMarker(latLng, {
+        radius: 16,
+        color: "#2563eb",
+        weight: 1.5,
+        fillColor: "#2563eb",
+        fillOpacity: 0.14,
+        interactive: false,
+      }).addTo(searchedLayer);
+    }
+
+    if (searchedMarker) {
+      searchedMarker.setLatLng(latLng);
+    } else {
+      searchedMarker = L.circleMarker(latLng, {
+        radius: 8,
+        color: "#ffffff",
+        weight: 3,
+        fillColor: "#2563eb",
+        fillOpacity: 1,
+      }).addTo(searchedLayer);
+      searchedMarker.on("click", (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        for (const cb of searchedMarkerClickListeners) {
+          cb();
+        }
+      });
+    }
+
+    if (pan) {
+      map.setView(latLng, zoom);
+    }
+    emitUserPoint();
+  }
+
   function onMapClick(cb) {
-    if (typeof cb !== "function") return () => {};
+    if (typeof cb !== "function") return () => { };
     map.on("click", cb);
     return () => {
       map.off("click", cb);
@@ -341,7 +496,7 @@ export function createShelterMap(container, options = {}) {
   }
 
   function onUserMarkerClick(cb) {
-    if (typeof cb !== "function") return () => {};
+    if (typeof cb !== "function") return () => { };
     userMarkerClickListeners.add(cb);
     return () => {
       userMarkerClickListeners.delete(cb);
@@ -377,8 +532,10 @@ export function createShelterMap(container, options = {}) {
           radius: position.accuracy,
           color: "#16a34a",
           fillColor: "#16a34a",
-          fillOpacity: 0.12,
-          weight: 1,
+          fillOpacity: 0.14,
+          weight: 1.5,
+          dashArray: "4 3",
+          interactive: false,
         }).addTo(userLayer);
       }
     }
@@ -478,35 +635,68 @@ export function createShelterMap(container, options = {}) {
     renderTier(composed.redFeatures, TIER_STYLES.RED, redLayer);
   }
 
+  let clusteredMarkerRecords = [];
+  let selectedMarkerRecord = null;
+  let lastPinBucket = null;
+
+  function getZoomPinBucket() {
+    const z = typeof map.getZoom === "function" ? map.getZoom() : 12;
+    if (typeof z !== "number") return "z12";
+    if (z <= 7) return "z7";
+    if (z <= 9) return "z9";
+    if (z <= 11) return "z11";
+    return "z12";
+  }
+
+  function refreshMarkerSizesForZoom() {
+    syncRadiusLabelVisibility();
+    const bucket = getZoomPinBucket();
+    if (bucket === lastPinBucket) return;
+    lastPinBucket = bucket;
+    const zoom = typeof map.getZoom === "function" ? map.getZoom() : 12;
+    for (const rec of clusteredMarkerRecords) {
+      rec.marker.setIcon(
+        L.divIcon(
+          buildShelterMarkerIconOptions(rec.shelter, {
+            inRedZone: rec.inRed,
+            highlighted: false,
+            zoom,
+          })
+        )
+      );
+    }
+    if (selectedMarkerRecord) {
+      selectedMarkerRecord.marker.setIcon(
+        L.divIcon(
+          buildShelterMarkerIconOptions(selectedMarkerRecord.shelter, {
+            inRedZone: selectedMarkerRecord.inRed,
+            highlighted: true,
+            zoom,
+          })
+        )
+      );
+    }
+  }
+
+  map.on("zoomend zoom", refreshMarkerSizesForZoom);
+
   function setShelters(
     shelters = [],
-    { onShelterClick, highlightedKey = null, clusterThreshold = CLUSTER_THRESHOLD } = {}
+    { onShelterClick, highlightedKey = null } = {}
   ) {
     sheltersLayer.clearLayers();
+    selectedShelterLayer.clearLayers();
+    clusteredMarkerRecords = [];
+    selectedMarkerRecord = null;
     if (!Array.isArray(shelters) || shelters.length === 0) {
       return;
     }
 
-    const { markers, clusters } = clusterShelters(shelters, { threshold: clusterThreshold });
+    const zoom = typeof map.getZoom === "function" ? map.getZoom() : 12;
+    lastPinBucket = getZoomPinBucket();
+    const toCluster = [];
 
-    for (const cluster of clusters) {
-      const clusterMarker = L.marker([cluster.latitude, cluster.longitude], {
-        icon: L.divIcon(buildClusterIconOptions(cluster)),
-        title: `${cluster.count} nearby shelters`,
-      });
-      clusterMarker.on("click", () => {
-        const coords = cluster.shelters.map((s) => [s.latitude, s.longitude]);
-        const bounds = L.latLngBounds(coords);
-        if (bounds.isValid()) {
-          map.fitBounds(bounds, { padding: [44, 44], maxZoom: 16 });
-        } else {
-          map.setView([cluster.latitude, cluster.longitude], Math.min(16, (map.getZoom() || 12) + 2));
-        }
-      });
-      clusterMarker.addTo(sheltersLayer);
-    }
-
-    for (const shelter of markers) {
+    for (const shelter of shelters) {
       if (
         typeof shelter?.latitude !== "number" ||
         typeof shelter?.longitude !== "number"
@@ -519,28 +709,18 @@ export function createShelterMap(container, options = {}) {
         `${shelter.name ?? "shelter"}-${shelter.latitude}-${shelter.longitude}`;
       const highlighted = Boolean(highlightedKey && key === highlightedKey);
       const inRed = Boolean(shelter.inRedZone);
-      const isSample =
-        Boolean(shelter.isSample) ||
-        String(shelter.dataSource ?? "").toLowerCase().includes("illustrative");
-      const baseTitle = shelter.name || "Unnamed shelter";
-      const sampleSuffix = isSample ? " · Sample - not a real shelter" : "";
+
       const marker = L.marker([shelter.latitude, shelter.longitude], {
         icon: L.divIcon(
-          buildShelterMarkerIconOptions(shelter, { inRedZone: inRed, highlighted })
+          buildShelterMarkerIconOptions(shelter, {
+            inRedZone: inRed,
+            highlighted,
+            zoom,
+          })
         ),
-        title: inRed
-          ? `${baseTitle}${sampleSuffix} — Inside red zone, not recommended`
-          : `${baseTitle}${sampleSuffix}`,
+        inRedZone: inRed,
         opacity: 1,
-        zIndexOffset: highlighted ? 500 : 0,
-      });
-
-      const tooltipLabel = inRed
-        ? `${baseTitle}${sampleSuffix} (Inside red zone, not recommended)`
-        : `${baseTitle}${sampleSuffix}`;
-      marker.bindTooltip(escapeHtml(tooltipLabel), {
-        direction: "top",
-        offset: [0, highlighted ? -14 : -10],
+        zIndexOffset: highlighted ? 1000 : 0,
       });
 
       if (typeof onShelterClick === "function") {
@@ -548,7 +728,20 @@ export function createShelterMap(container, options = {}) {
       } else {
         marker.bindPopup(buildShelterPopupHtml(shelter));
       }
-      marker.addTo(sheltersLayer);
+
+      if (highlighted) {
+        marker.addTo(selectedShelterLayer);
+        selectedMarkerRecord = { marker, shelter, inRed };
+      } else {
+        toCluster.push(marker);
+        clusteredMarkerRecords.push({ marker, shelter, inRed });
+      }
+    }
+
+    if (typeof sheltersLayer.addLayers === "function") {
+      sheltersLayer.addLayers(toCluster);
+    } else {
+      for (const m of toCluster) m.addTo(sheltersLayer);
     }
   }
 
@@ -609,7 +802,14 @@ export function createShelterMap(container, options = {}) {
   }
 
   function fitToContent() {
-    const group = L.featureGroup([stateBorderLayer, zonesLayer, sheltersLayer, userLayer, routeLayer]);
+    const group = L.featureGroup([
+      stateBorderLayer,
+      zonesLayer,
+      sheltersLayer,
+      selectedShelterLayer,
+      userLayer,
+      routeLayer,
+    ]);
     const bounds = group.getBounds();
     if (bounds.isValid()) {
       map.fitBounds(bounds, { padding: [24, 24] });
@@ -630,6 +830,8 @@ export function createShelterMap(container, options = {}) {
   function destroy() {
     userPointListeners.clear();
     userMarkerClickListeners.clear();
+    searchedPointListeners.clear();
+    searchedMarkerClickListeners.clear();
     map.remove();
   }
 
@@ -637,12 +839,16 @@ export function createShelterMap(container, options = {}) {
     map,
     setStateBoundary,
     setUserLocation,
+    setSearchedLocation,
     setUserRadiusCircle,
     getLatLngContainerPoint,
     getUserContainerPoint,
+    getSearchedContainerPoint,
     onMapViewChange,
     onUserPointChange,
+    onSearchedPointChange,
     onUserMarkerClick,
+    onSearchedMarkerClick,
     onMapClick,
     setHazardZones,
     setShelters,

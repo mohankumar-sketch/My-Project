@@ -1,12 +1,16 @@
 {
   "metadata": {
-    "source": "OpenStreetMap Nominatim administrative boundaries (population pending official Census)",
-    "lastUpdated": "2026-12-20T15:22:59.118Z"
+    "source": "OpenStreetMap Nominatim administrative boundaries + Census of India 2011 PCA (backend/data/ap_census_2011_pca.json)",
+    "censusYear": 2011,
+    "censusTotalPopulation2011": 49386799,
+    "censusTotalDistricts2011": 13,
+    "lastUpdated": "2026-12-25T18:58:57.644Z",
+    "note": "Post-2022 split districts keep population: null to avoid double-counting undivided 2011 totals; undivided 2011 PCA figures are preserved in census2011UndividedPopulation."
   },
   "districts": [
     {
       "name": "Srikakulam",
-      "population": null,
+      "population": 2703114,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -374,11 +378,72 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "542",
+      "malePopulation": 1341738,
+      "femalePopulation": 1361376,
+      "households": 902436,
+      "headquarters": {
+        "name": "Srikakulam",
+        "lat": 18.297,
+        "lng": 83.8965
+      },
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "keyCenters": [
+        {
+          "name": "Srikakulam Urban",
+          "population": 125939,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 18.297,
+          "lng": 83.8965
+        },
+        {
+          "name": "Palasa-Kasibugga",
+          "population": 57507,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 18.7667,
+          "lng": 84.4167
+        },
+        {
+          "name": "Sompeta Coastal Reach",
+          "population": 48200,
+          "population_source": "district-level estimate",
+          "lat": 18.9333,
+          "lng": 84.6
+        },
+        {
+          "name": "Kalingapatnam Port Corridor",
+          "population": 36500,
+          "population_source": "district-level estimate",
+          "lat": 18.3364,
+          "lng": 84.1291
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Cyclone Titli",
+          "year": 2018,
+          "severity": "Catastrophic",
+          "impact": "Landfall near Palasa/Sompeta with gale gusts exceeding 165 km/h, widespread infrastructure destruction"
+        },
+        {
+          "name": "Cyclone Phailin",
+          "year": 2013,
+          "severity": "Severe",
+          "impact": "Extreme storm surge and mass evacuation across northern coastal belt"
+        },
+        {
+          "name": "Cyclone Gulab",
+          "year": 2021,
+          "severity": "Moderate",
+          "impact": "Torrential coastal rainfall and local flash flooding"
+        }
+      ]
     },
     {
       "name": "Vizianagaram",
-      "population": null,
+      "population": 2344474,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -1108,7 +1173,61 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "543",
+      "malePopulation": 1161477,
+      "femalePopulation": 1182997,
+      "households": 749514,
+      "headquarters": {
+        "name": "Vizianagaram",
+        "lat": 18.1124,
+        "lng": 83.4074
+      },
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "keyCenters": [
+        {
+          "name": "Vizianagaram Urban",
+          "population": 228025,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 18.1124,
+          "lng": 83.4074
+        },
+        {
+          "name": "Bhogapuram Coastal Belt",
+          "population": 54200,
+          "population_source": "district-level estimate",
+          "lat": 18.0267,
+          "lng": 83.4933
+        },
+        {
+          "name": "Bobbili",
+          "population": 56819,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 18.5667,
+          "lng": 83.3667
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Cyclone Hudhud",
+          "year": 2014,
+          "severity": "Severe",
+          "impact": "High-velocity gale damage, tree falls, and extensive electrical grid collapse"
+        },
+        {
+          "name": "Cyclone Titli",
+          "year": 2018,
+          "severity": "Severe",
+          "impact": "Widespread crop submersion and rural housing destruction"
+        },
+        {
+          "name": "Cyclone Gulab",
+          "year": 2021,
+          "severity": "Moderate",
+          "impact": "Flash floods across Vegavathi and Nagavali river basins"
+        }
+      ]
     },
     {
       "name": "Visakhapatnam",
@@ -1666,7 +1785,62 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "544",
+      "census2011UndividedDistrict": "Visakhapatnam",
+      "census2011UndividedPopulation": 4290589,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Visakhapatnam total (42,90,589).",
+      "keyCenters": [
+        {
+          "name": "Visakhapatnam Urban Agglomeration",
+          "population": 1728128,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.6868,
+          "lng": 83.2185
+        },
+        {
+          "name": "Bheemunipatnam (Bheemili)",
+          "population": 54862,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.8913,
+          "lng": 83.4542
+        },
+        {
+          "name": "Anakapalle",
+          "population": 86519,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.6913,
+          "lng": 83.0039
+        },
+        {
+          "name": "Gajuwaka Industrial Belt",
+          "population": 258900,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.699,
+          "lng": 83.208
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Cyclone Hudhud",
+          "year": 2014,
+          "severity": "Catastrophic",
+          "impact": "Direct city landfall with peak recorded gusts of 260 km/h; catastrophic infrastructure destruction, airport roof blown off, entire green canopy destroyed, 500,000 displaced"
+        },
+        {
+          "name": "Cyclone Gulab",
+          "year": 2021,
+          "severity": "Moderate",
+          "impact": "Severe urban waterlogging and sea water ingress"
+        },
+        {
+          "name": "1990 Andhra Pradesh Cyclone",
+          "year": 1990,
+          "severity": "Super Cyclonic Storm",
+          "impact": "Catastrophic port impact and storm surge inundation"
+        }
+      ]
     },
     {
       "name": "Anakapalli",
@@ -2038,7 +2212,62 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "544",
+      "census2011UndividedDistrict": "Visakhapatnam",
+      "census2011UndividedPopulation": 4290589,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Visakhapatnam total (42,90,589).",
+      "keyCenters": [
+        {
+          "name": "Visakhapatnam Urban Agglomeration",
+          "population": 1728128,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.6868,
+          "lng": 83.2185
+        },
+        {
+          "name": "Bheemunipatnam (Bheemili)",
+          "population": 54862,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.8913,
+          "lng": 83.4542
+        },
+        {
+          "name": "Anakapalle",
+          "population": 86519,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.6913,
+          "lng": 83.0039
+        },
+        {
+          "name": "Gajuwaka Industrial Belt",
+          "population": 258900,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.699,
+          "lng": 83.208
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Cyclone Hudhud",
+          "year": 2014,
+          "severity": "Catastrophic",
+          "impact": "Direct city landfall with peak recorded gusts of 260 km/h; catastrophic infrastructure destruction, airport roof blown off, entire green canopy destroyed, 500,000 displaced"
+        },
+        {
+          "name": "Cyclone Gulab",
+          "year": 2021,
+          "severity": "Moderate",
+          "impact": "Severe urban waterlogging and sea water ingress"
+        },
+        {
+          "name": "1990 Andhra Pradesh Cyclone",
+          "year": 1990,
+          "severity": "Super Cyclonic Storm",
+          "impact": "Catastrophic port impact and storm surge inundation"
+        }
+      ]
     },
     {
       "name": "Kakinada",
@@ -2776,7 +3005,69 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "545",
+      "census2011UndividedDistrict": "East Godavari",
+      "census2011UndividedPopulation": 5154296,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 East Godavari total (51,54,296).",
+      "keyCenters": [
+        {
+          "name": "Kakinada Urban",
+          "population": 312538,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.9891,
+          "lng": 82.2475
+        },
+        {
+          "name": "Rajahmundry Urban Agglomeration",
+          "population": 341831,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.0005,
+          "lng": 81.804
+        },
+        {
+          "name": "Amalapuram (Konaseema Delta)",
+          "population": 53231,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.5787,
+          "lng": 82.0061
+        },
+        {
+          "name": "Tallarevu Mandal",
+          "population": 18200,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.78,
+          "lng": 82.27
+        },
+        {
+          "name": "Uppada Coastal Belt",
+          "population": 22000,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.08,
+          "lng": 82.33
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "1996 Andhra Pradesh Cyclone",
+          "year": 1996,
+          "severity": "Catastrophic",
+          "impact": "Direct landfall near Kakinada; over 1,000 casualties in Konaseema delta and Kakinada coastal reach"
+        },
+        {
+          "name": "Cyclone Michaung",
+          "year": 2023,
+          "severity": "Severe",
+          "impact": "Heavy coastal rainfall, tidal inundation, and severe agricultural crop submersion"
+        },
+        {
+          "name": "Godavari River Floods",
+          "year": 2022,
+          "severity": "Severe",
+          "impact": "Record peak discharge exceeding 2.5 million cusecs at Dowleswaram Barrage, inundating low-lying habitations"
+        }
+      ]
     },
     {
       "name": "Dr. B.R. Ambedkar Konaseema",
@@ -3148,7 +3439,69 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "545",
+      "census2011UndividedDistrict": "East Godavari",
+      "census2011UndividedPopulation": 5154296,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 East Godavari total (51,54,296).",
+      "keyCenters": [
+        {
+          "name": "Kakinada Urban",
+          "population": 312538,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.9891,
+          "lng": 82.2475
+        },
+        {
+          "name": "Rajahmundry Urban Agglomeration",
+          "population": 341831,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.0005,
+          "lng": 81.804
+        },
+        {
+          "name": "Amalapuram (Konaseema Delta)",
+          "population": 53231,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.5787,
+          "lng": 82.0061
+        },
+        {
+          "name": "Tallarevu Mandal",
+          "population": 18200,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.78,
+          "lng": 82.27
+        },
+        {
+          "name": "Uppada Coastal Belt",
+          "population": 22000,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 17.08,
+          "lng": 82.33
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "1996 Andhra Pradesh Cyclone",
+          "year": 1996,
+          "severity": "Catastrophic",
+          "impact": "Direct landfall near Kakinada; over 1,000 casualties in Konaseema delta and Kakinada coastal reach"
+        },
+        {
+          "name": "Cyclone Michaung",
+          "year": 2023,
+          "severity": "Severe",
+          "impact": "Heavy coastal rainfall, tidal inundation, and severe agricultural crop submersion"
+        },
+        {
+          "name": "Godavari River Floods",
+          "year": 2022,
+          "severity": "Severe",
+          "impact": "Record peak discharge exceeding 2.5 million cusecs at Dowleswaram Barrage, inundating low-lying habitations"
+        }
+      ]
     },
     {
       "name": "West Godavari",
@@ -3520,7 +3873,62 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "546",
+      "census2011UndividedDistrict": "West Godavari",
+      "census2011UndividedPopulation": 3936966,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 West Godavari total (39,36,966).",
+      "keyCenters": [
+        {
+          "name": "Eluru Urban",
+          "population": 218020,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.7107,
+          "lng": 81.0952
+        },
+        {
+          "name": "Bhimavaram Urban",
+          "population": 146961,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.5449,
+          "lng": 81.5212
+        },
+        {
+          "name": "Narasapuram Coastal Hub",
+          "population": 58770,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.4411,
+          "lng": 81.6917
+        },
+        {
+          "name": "Tanuku",
+          "population": 72342,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.7562,
+          "lng": 81.6811
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Godavari River Floods",
+          "year": 2022,
+          "severity": "Severe",
+          "impact": "Major embankment erosion and island village submergence across the Vasista and Vainateya branches"
+        },
+        {
+          "name": "Cyclone Laila",
+          "year": 2010,
+          "severity": "Severe",
+          "impact": "Torrential rain and coastal tidal ingress in Narasapuram mandal"
+        },
+        {
+          "name": "Cyclone Michaung",
+          "year": 2023,
+          "severity": "High",
+          "impact": "Agricultural flooding across 40,000 hectares of paddy fields"
+        }
+      ]
     },
     {
       "name": "Krishna",
@@ -4622,7 +5030,68 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "547",
+      "census2011UndividedDistrict": "Krishna",
+      "census2011UndividedPopulation": 4517398,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Krishna total (45,17,398).",
+      "keyCenters": [
+        {
+          "name": "Vijayawada Urban Agglomeration",
+          "population": 1034358,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.5062,
+          "lng": 80.648
+        },
+        {
+          "name": "Machilipatnam Coastal Urban",
+          "population": 169892,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.1875,
+          "lng": 81.1389
+        },
+        {
+          "name": "Gudivada",
+          "population": 118167,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.441,
+          "lng": 80.9926
+        },
+        {
+          "name": "Avanigadda / Diviseema Island",
+          "population": 62400,
+          "population_source": "district-level estimate",
+          "lat": 16.02,
+          "lng": 80.92
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "1977 Andhra Pradesh Cyclone (Diviseema)",
+          "year": 1977,
+          "severity": "Catastrophic",
+          "impact": "Deadliest storm in AP history; 6-meter tidal surge swept over Diviseema and Machilipatnam causing ~10,000 fatalities"
+        },
+        {
+          "name": "1990 Super Cyclone",
+          "year": 1990,
+          "severity": "Catastrophic",
+          "impact": "Direct landfall near Machilipatnam, severe tidal surge and widespread coastal destruction"
+        },
+        {
+          "name": "Cyclone Phethai",
+          "year": 2018,
+          "severity": "Severe",
+          "impact": "Gale winds and coastal rainfall inundating low-lying habitations"
+        },
+        {
+          "name": "Krishna River Floods",
+          "year": 2009,
+          "severity": "Severe",
+          "impact": "Historic flood discharge of 1.1 million cusecs submerging Vijayawada low-lying sectors"
+        }
+      ]
     },
     {
       "name": "Bapatla",
@@ -4994,11 +5463,73 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "548",
+      "census2011UndividedDistrict": "Guntur",
+      "census2011UndividedPopulation": 4887813,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Guntur total (48,87,813).",
+      "keyCenters": [
+        {
+          "name": "Guntur Urban",
+          "population": 670073,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.3067,
+          "lng": 80.4365
+        },
+        {
+          "name": "Bapatla Coastal Sector",
+          "population": 70777,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 15.9042,
+          "lng": 80.4674
+        },
+        {
+          "name": "Tenali",
+          "population": 164937,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.243,
+          "lng": 80.64
+        },
+        {
+          "name": "Nizampatnam Fishing Harbour",
+          "population": 20982,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 15.9083,
+          "lng": 80.6722
+        },
+        {
+          "name": "Repalle Coastal Reach",
+          "population": 50866,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 16.02,
+          "lng": 80.85
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Cyclone Michaung",
+          "year": 2023,
+          "severity": "Severe",
+          "impact": "Direct landfall near Bapatla with 110 km/h gales and 3m storm surge, isolating coastal villages"
+        },
+        {
+          "name": "1990 Super Cyclone",
+          "year": 1990,
+          "severity": "Catastrophic",
+          "impact": "Severe coastal surge and inundation across Repalle and Bapatla mandals"
+        },
+        {
+          "name": "Krishna River Floods",
+          "year": 2009,
+          "severity": "Severe",
+          "impact": "Submergence of riverine villages along the right bank of Krishna river"
+        }
+      ]
     },
     {
       "name": "Prakasam",
-      "population": null,
+      "population": 3397448,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -5366,11 +5897,72 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "549",
+      "malePopulation": 1714764,
+      "femalePopulation": 1682684,
+      "households": 1087575,
+      "headquarters": {
+        "name": "Ongole",
+        "lat": 15.5057,
+        "lng": 80.0499
+      },
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "keyCenters": [
+        {
+          "name": "Ongole Urban",
+          "population": 204749,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 15.5057,
+          "lng": 80.0499
+        },
+        {
+          "name": "Chirala Coastal Urban",
+          "population": 87200,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 15.8246,
+          "lng": 80.3522
+        },
+        {
+          "name": "Kandukur",
+          "population": 57246,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 15.2165,
+          "lng": 79.9042
+        },
+        {
+          "name": "Kothapatnam Coastal Reach",
+          "population": 34100,
+          "population_source": "district-level estimate",
+          "lat": 15.45,
+          "lng": 80.12
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "1979 Andhra Pradesh Cyclone",
+          "year": 1979,
+          "severity": "Catastrophic",
+          "impact": "Direct landfall near Ongole; massive tidal wave breached sea walls causing hundreds of casualties"
+        },
+        {
+          "name": "Cyclone Nivar",
+          "year": 2020,
+          "severity": "Severe",
+          "impact": "Torrential rains, sea water intrusion into coastal salt pans and villages"
+        },
+        {
+          "name": "Cyclone Michaung",
+          "year": 2023,
+          "severity": "High",
+          "impact": "Prolonged gale force winds and severe coastal erosion along Chirala beach road"
+        }
+      ]
     },
     {
       "name": "Sri Potti Sriramulu Nellore",
-      "population": null,
+      "population": 2963557,
       "coastal": true,
       "geometry": {
         "type": "Polygon",
@@ -5738,7 +6330,74 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "550",
+      "malePopulation": 1492974,
+      "femalePopulation": 1470583,
+      "households": 953513,
+      "headquarters": {
+        "name": "Nellore",
+        "lat": 14.4426,
+        "lng": 79.9865
+      },
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Census of India 2011 PCA (direct district match)",
+      "keyCenters": [
+        {
+          "name": "Nellore Urban",
+          "population": 499575,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 14.4426,
+          "lng": 79.9865
+        },
+        {
+          "name": "Kavali Coastal Urban",
+          "population": 90099,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 14.9132,
+          "lng": 79.9928
+        },
+        {
+          "name": "Gudur",
+          "population": 74037,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 14.1463,
+          "lng": 79.8504
+        },
+        {
+          "name": "Dugarajapatnam / Pulicat Sector",
+          "population": 38900,
+          "population_source": "district-level estimate",
+          "lat": 13.985,
+          "lng": 80.15
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Cyclone Vardah",
+          "year": 2016,
+          "severity": "Severe",
+          "impact": "High squall winds and coastal sea surge inundating southern mandals"
+        },
+        {
+          "name": "Cyclone Nivar",
+          "year": 2020,
+          "severity": "Severe",
+          "impact": "Heavy coastal damage, sea water ingress, power grid disruption"
+        },
+        {
+          "name": "Pennar River Flash Floods",
+          "year": 2021,
+          "severity": "Catastrophic",
+          "impact": "Historic floods in Pennar river; Somasila dam high discharge flooded Nellore city and cut off Chennai-Kolkata NH-16"
+        },
+        {
+          "name": "Cyclone Michaung",
+          "year": 2023,
+          "severity": "Severe",
+          "impact": "Continuous torrential rainfall flooding coastal habitations and aquaculture farms"
+        }
+      ]
     },
     {
       "name": "Tirupati",
@@ -6110,7 +6769,62 @@
             ]
           ]
         ]
-      }
+      },
+      "districtCode": "554",
+      "census2011UndividedDistrict": "Chittoor",
+      "census2011UndividedPopulation": 4174064,
+      "populationSource": "Census of India 2011, Primary Census Abstract (PCA)",
+      "populationNote": "Post-2022 reorganized boundary; kept null to avoid double-counting undivided 2011 Chittoor total (41,74,064).",
+      "keyCenters": [
+        {
+          "name": "Tirupati Urban Agglomeration",
+          "population": 287482,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 13.6288,
+          "lng": 79.4192
+        },
+        {
+          "name": "Chittoor Urban",
+          "population": 153756,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 13.2172,
+          "lng": 79.1003
+        },
+        {
+          "name": "Madanapalle Urban",
+          "population": 136414,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 13.55,
+          "lng": 78.5
+        },
+        {
+          "name": "Srikalahasti",
+          "population": 80056,
+          "population_source": "Census of India 2011, PCA",
+          "lat": 13.75,
+          "lng": 79.7
+        }
+      ],
+      "historicalDisasterExposure": [
+        {
+          "name": "Cyclone Nivar Torrential Floods",
+          "year": 2020,
+          "severity": "Severe",
+          "impact": "Record precipitation causing Swarnamukhi river to overflow, flooding low-lying habitations in Tirupati and Chittoor valleys"
+        },
+        {
+          "name": "Swarnamukhi River Flash Deluge",
+          "year": 2021,
+          "severity": "Catastrophic",
+          "impact": "Unprecedented flash flooding washing away culverts and submerging pilgrim transit routes"
+        },
+        {
+          "name": "Cyclone Mandous",
+          "year": 2022,
+          "severity": "Severe",
+          "impact": "Gale squalls and localized flooding in eastern Chittoor mandals"
+        }
+      ]
     }
   ]
 }

@@ -4,6 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 vi.mock("leaflet", () => ({ default: {} }));
+vi.mock("leaflet.markercluster", () => ({
+  MarkerClusterGroup: class {},
+}));
+vi.mock("leaflet.markercluster/dist/MarkerCluster.Default.css", () => ({}));
 
 import {
   COASTAL_OVERLAY_STYLE,

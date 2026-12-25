@@ -8,7 +8,7 @@ import {
   ShieldQuestion,
 } from "lucide-react";
 import { formatShelterAddress } from "../utils/nearby_shelters.js";
-import { SAMPLE_SHELTER_LABEL } from "../utils/shelter_loader.js";
+import ShelterDetailsBlock from "./ShelterDetailsBlock.jsx";
 
 function getShelterKey(shelter, idx = 0) {
   return (
@@ -27,12 +27,16 @@ export default function NearbySheltersPanel({
   districts = [],
   manualDistrict = "",
   locationUnavailableReason = null,
+  userLocation = null,
+  onLocateShelter,
+  onRouteShelter,
   onSelectShelter,
   onSelectDistrict,
   onRequestLocation,
   onClose,
 }) {
   const [filterQuery, setFilterQuery] = useState("");
+  const [expandedKey, setExpandedKey] = useState(null);
 
   const state = nearbyState?.state ?? "location_required";
   const hasLocation = state !== "location_required";
@@ -58,6 +62,10 @@ export default function NearbySheltersPanel({
   }, [baseShelters, filterQuery]);
 
   const hasQuery = filterQuery.trim() !== "";
+
+  function toggleExpand(key) {
+    setExpandedKey((prev) => (prev === key ? null : key));
+  }
 
   return (
     <section
@@ -170,61 +178,78 @@ export default function NearbySheltersPanel({
             {filteredShelters.map((shelter, idx) => {
               const key = getShelterKey(shelter, idx);
               const isHighlighted = highlightedKey === key;
+              const isExpanded = expandedKey === key;
               const isVerified = shelter?.verificationStatus === "verified";
               const cachedGeo = shelterGeoMap[key] ?? null;
               const address = formatShelterAddress(shelter, cachedGeo);
               const distanceText =
                 typeof shelter?.distanceKm === "number" &&
-                Number.isFinite(shelter.distanceKm)
+                  Number.isFinite(shelter.distanceKm)
                   ? `${shelter.distanceKm.toFixed(1)} km`
                   : "—";
 
               return (
-                <button
+                <div
                   key={key}
-                  type="button"
-                  className={`ds-shelter-window-row ${isHighlighted ? "highlighted" : ""}`}
-                  onClick={() => onSelectShelter?.(shelter, key)}
+                  className={`ds-shelter-window-card ${isHighlighted ? "highlighted" : ""} ${
+                    isExpanded ? "expanded" : ""
+                  }`}
                 >
-                  <div className="ds-shelter-item-main">
-                    <div className="ds-shelter-item-top">
-                      <span className="ds-shelter-item-name">
-                        {shelter.name || "Unnamed shelter"}
-                      </span>
-                      <span
-                        className={`ds-shelter-verify-badge ${
-                          isVerified
-                            ? "ds-shelter-verify-badge--verified"
-                            : "ds-shelter-verify-badge--unverified"
-                        }`}
-                      >
-                        {isVerified ? (
-                          <ShieldCheck size={11} strokeWidth={2} aria-hidden="true" />
-                        ) : (
-                          <ShieldQuestion size={11} strokeWidth={2} aria-hidden="true" />
-                        )}
-                        <span>{isVerified ? "Verified" : "Unverified"}</span>
-                      </span>
+                  <button
+                    type="button"
+                    className="ds-shelter-window-row ds-shelter-window-row--toggle"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleExpand(key)}
+                  >
+                    <div className="ds-shelter-item-main">
+                      <div className="ds-shelter-item-top">
+                        <span className="ds-shelter-item-name">
+                          {shelter.name || "Unnamed shelter"}
+                        </span>
+                        <span
+                          className={`ds-shelter-verify-badge ${
+                            isVerified
+                              ? "ds-shelter-verify-badge--verified"
+                              : "ds-shelter-verify-badge--unverified"
+                          }`}
+                        >
+                          {isVerified ? (
+                            <ShieldCheck size={11} strokeWidth={2} aria-hidden="true" />
+                          ) : (
+                            <ShieldQuestion size={11} strokeWidth={2} aria-hidden="true" />
+                          )}
+                          <span>{isVerified ? "Verified" : "Unverified"}</span>
+                        </span>
+                      </div>
+                      <span className="ds-shelter-address">{address}</span>
                     </div>
-                    <span className="ds-shelter-address">{address}</span>
-                    {shelter.isSample && (
-                      <span className="ds-sample-shelter-badge">
-                        {shelter.sampleLabel || SAMPLE_SHELTER_LABEL}
-                      </span>
-                    )}
-                    <span className="ds-shelter-dist-label">
-                      {shelter.safetyConfirmed
-                        ? "Verified open"
-                        : "Operational status unconfirmed"}{" "}
-                      · Cap: {Number.isInteger(shelter.capacity) && shelter.capacity > 0 ? shelter.capacity : "Unknown"}
-                    </span>
-                  </div>
 
-                  <span className="ds-shelter-item-dist">
-                    {distanceText}
-                    <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
-                  </span>
-                </button>
+                    <span className="ds-shelter-item-dist">
+                      {distanceText}
+                      <ChevronRight
+                        size={15}
+                        strokeWidth={2.2}
+                        className={`ds-shelter-chevron ${isExpanded ? "rotated" : ""}`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+
+                  <div
+                    className={`ds-shelter-expand ${isExpanded ? "open" : ""}`}
+                    aria-hidden={!isExpanded}
+                  >
+                    <div className="ds-shelter-expand-inner">
+                      <ShelterDetailsBlock
+                        shelter={shelter}
+                        cachedGeo={cachedGeo}
+                        userLocation={userLocation}
+                        onLocate={(s) => (onLocateShelter ?? onSelectShelter)?.(s, key)}
+                        onRoute={(s) => (onRouteShelter ?? onSelectShelter)?.(s, key)}
+                      />
+                    </div>
+                  </div>
+                </div>
               );
             })}
           </div>

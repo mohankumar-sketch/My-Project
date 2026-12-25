@@ -28,6 +28,7 @@ export default function LiveTelemetryPanel({
   tier = "UNAVAILABLE",
   windSpeedKmh = null,
   pressureHpa = null,
+  peopleInZone = null,
   placementStyle = null,
   autoCloseMs = 5000,
   onClose,
@@ -50,6 +51,10 @@ export default function LiveTelemetryPanel({
   const pressureText =
     typeof pressureHpa === "number" && Number.isFinite(pressureHpa)
       ? `${pressureHpa.toFixed(1)} hPa`
+      : "Unavailable";
+  const peopleText =
+    typeof peopleInZone === "number" && Number.isFinite(peopleInZone)
+      ? peopleInZone.toLocaleString("en-IN")
       : "Unavailable";
 
   return (
@@ -80,8 +85,8 @@ export default function LiveTelemetryPanel({
         </button>
       </div>
 
-      {/* 5 live-backed cards in 2 columns. "People in zone" is intentionally omitted
-          because all 12 districts in ap_districts_census.json have population: null. */}
+      {/* 6 live/census-backed cards in 2 columns. Exact 2011 Census PCA population
+          is shown where boundaries match directly; split post-2022 districts show Unavailable. */}
       <div className="ds-telemetry-grid">
         <div className="ds-telemetry-card">
           <span className="ds-telemetry-card-label">Timeline state</span>
@@ -105,9 +110,14 @@ export default function LiveTelemetryPanel({
           <strong className="ds-telemetry-card-value">{windText}</strong>
         </div>
 
-        <div className="ds-telemetry-card ds-telemetry-card--span2">
+        <div className="ds-telemetry-card">
           <span className="ds-telemetry-card-label">Atmospheric pressure</span>
           <strong className="ds-telemetry-card-value">{pressureText}</strong>
+        </div>
+
+        <div className="ds-telemetry-card">
+          <span className="ds-telemetry-card-label">People in zone (2011)</span>
+          <strong className="ds-telemetry-card-value">{peopleText}</strong>
         </div>
       </div>
     </section>

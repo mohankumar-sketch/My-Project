@@ -235,33 +235,53 @@ function evaluateHazardFreshness(weatherEntry, hazardOutput, nowMs) {
 function formatShelterNameWithTags(shelter) {
   const addrParts = [shelter.village, shelter.mandal, shelter.district].filter(Boolean);
   const addr = addrParts.length > 0 ? ` (${addrParts.join(", ")})` : "";
-  const sampleTag = shelter.isSample ? ` [${SAMPLE_SHELTER_LABEL}]` : "";
-  return `${shelter.name}${addr}${sampleTag} — Status unconfirmed`;
+  return `${shelter.name}${addr} — Status unconfirmed`;
 }
 
 function buildBulletReply({
   prefixLine = null,
   shelter,
-  distanceText,
-  etaText,
-  warningText,
-  nextActionText,
+  distanceText = null,
+  etaText = null,
+  warningNotes = [],
+  nextActionText = null,
   backupShelter = null,
 }) {
-  const lines = [];
-  if (prefixLine) lines.push(prefixLine);
-  lines.push(`• Shelter: ${formatShelterNameWithTags(shelter)}`);
-  lines.push(`• Distance: ${distanceText}`);
-  lines.push(`• ETA: ${etaText}`);
-  lines.push(`• Warning: ${warningText}`);
-  lines.push(`• Next action: ${nextActionText}`);
+  const sections = [];
+  if (prefixLine) sections.push(prefixLine);
+
+  const shelterLines = ["**Shelter**"];
+  if (shelter) {
+    shelterLines.push(`• ${formatShelterNameWithTags(shelter)}`);
+  }
   if (backupShelter) {
-    const backupTag = backupShelter.isSample ? ` [${SAMPLE_SHELTER_LABEL}]` : "";
-    lines.push(
-      `• Backup: ${backupShelter.name}${backupTag} (${backupShelter.distanceKm} km, Status unconfirmed)`
+    shelterLines.push(
+      `• Backup: ${backupShelter.name} (${backupShelter.distanceKm} km, Status unconfirmed)`
     );
   }
-  return lines.join("\n");
+  if (shelterLines.length > 1) {
+    sections.push(shelterLines.join("\n"));
+  }
+
+  const distLines = ["**Distance and ETA**"];
+  if (distanceText) distLines.push(`• ${distanceText}`);
+  if (etaText) distLines.push(`• ETA: ${etaText}`);
+  if (distLines.length > 1) {
+    sections.push(distLines.join("\n"));
+  }
+
+  const cleanWarnings = (Array.isArray(warningNotes) ? warningNotes : []).filter(
+    (w) => typeof w === "string" && w.trim() !== ""
+  );
+  if (cleanWarnings.length > 0) {
+    sections.push(["**Warning**", ...cleanWarnings.map((w) => `• ${w}`)].join("\n"));
+  }
+
+  if (typeof nextActionText === "string" && nextActionText.trim() !== "") {
+    sections.push(`**Next step**\n• ${nextActionText.trim()}`);
+  }
+
+  return sections.join("\n");
 }
 
 function isGpsInsideDistrict(position, districtName, censusDistricts = []) {
@@ -708,9 +728,6 @@ export async function planAssistantResponse({
     if (chosen.straightLineKm > FAR_SHELTER_KM) {
       warningNotes.push(`Shelter is far (${chosen.straightLineKm} km straight-line).`);
     }
-    if (chosen.isSample) {
-      warningNotes.push(SAMPLE_SHELTER_LABEL);
-    }
     if (hasSpecialNeeds) {
       const needsNote = warnings.find((w) => w.startsWith("Because you mentioned"));
       if (needsNote) warningNotes.push(needsNote);
@@ -726,8 +743,8 @@ export async function planAssistantResponse({
       prefixLine: emergencyPrefix ? "Call 112 now." : null,
       shelter: chosen,
       distanceText: `${chosen.straightLineKm} km straight-line (not a road route)`,
-      etaText: "Unavailable (straight-line)",
-      warningText: warningNotes.join(" "),
+      etaText: null,
+      warningNotes,
       nextActionText: nextAction,
     });
 
@@ -773,7 +790,7 @@ export async function planAssistantResponse({
     warnings.push(`Chosen shelter is far (${best.route.distanceKm} km by road).`);
   }
 
-  const etaText = best.route.etaMinutes !== null ? `~${best.route.etaMinutes} min` : "Unavailable";
+  const etaText = best.route.etaMinutes !== null ? `~${best.route.etaMinutes} min` : null;
   const warningNotes = [];
   if (freshness.status === "unavailable") {
     warningNotes.push("Hazard status is unknown (live weather unavailable; never assume the area is safe).");
@@ -785,9 +802,6 @@ export async function planAssistantResponse({
   }
   if (best.route.distanceKm > FAR_SHELTER_KM) {
     warningNotes.push(`Shelter is far (${best.route.distanceKm} km by road).`);
-  }
-  if (best.shelter.isSample) {
-    warningNotes.push(SAMPLE_SHELTER_LABEL);
   }
   if (hasSpecialNeeds) {
     const needsNote = warnings.find((w) => w.startsWith("Because you mentioned"));
@@ -807,7 +821,7 @@ export async function planAssistantResponse({
     shelter: best.shelter,
     distanceText: `${best.route.distanceKm} km by road`,
     etaText,
-    warningText: warningNotes.length > 0 ? warningNotes.join(" ") : "None reported (status still unconfirmed).",
+    warningNotes,
     nextActionText: nextAction,
     backupShelter: backup,
   });
