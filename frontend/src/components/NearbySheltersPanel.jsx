@@ -1,366 +1,225 @@
-import { useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   X,
+  Search,
   ChevronRight,
-  ChevronDown,
   MapPin,
-  Navigation,
-  AlertTriangle,
   ShieldCheck,
   ShieldQuestion,
 } from "lucide-react";
+import { formatShelterAddress } from "../utils/nearby_shelters.js";
 
 function getShelterKey(shelter, idx = 0) {
-  return shelter?.id ?? `${shelter?.name ?? "shelter"}-${shelter?.latitude ?? idx}-${shelter?.longitude ?? idx}`;
-}
-
-function formatLocationParts(shelter) {
-  const parts = [shelter?.district, shelter?.mandal, shelter?.village].filter(
-    (part) => typeof part === "string" && part.trim() !== ""
+  return (
+    shelter?.id ??
+    `${shelter?.name ?? "shelter"}-${shelter?.latitude ?? idx}-${shelter?.longitude ?? idx}`
   );
-  return parts.length > 0 ? parts.join(" / ") : "Unknown";
-}
-
-function formatCapacity(capacity) {
-  return Number.isInteger(capacity) && capacity > 0 ? String(capacity) : "Unknown";
-}
-
-function formatFacilities(facilities) {
-  return Array.isArray(facilities) && facilities.length > 0
-    ? facilities.join(", ")
-    : "Not listed";
 }
 
 export default function NearbySheltersPanel({
   nearbyState,
-  selectedShelter = null,
-  expandedKey = null,
-  onToggleExpand,
-  onRouteClick,
-  routeInfo = null,
-  routeShelterKey = null,
-  isOnline = true,
+  allSheltersByDistance = [],
+  allShelters = [],
+  highlightedKey = null,
   hasOsmSource = false,
   districts = [],
   manualDistrict = "",
+  locationUnavailableReason = null,
+  onSelectShelter,
   onSelectDistrict,
   onRequestLocation,
   onClose,
 }) {
-  const dragStartYRef = useRef(null);
-  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [filterQuery, setFilterQuery] = useState("");
 
   const state = nearbyState?.state ?? "location_required";
-  const nearestShelters = Array.isArray(nearbyState?.nearestShelters)
-    ? nearbyState.nearestShelters
-    : [];
+  const hasLocation = state !== "location_required";
   const excludedRedZoneCount = nearbyState?.excludedRedZoneCount ?? 0;
 
-  function handlePointerDown(e) {
-    dragStartYRef.current = e.clientY ?? e.touches?.[0]?.clientY ?? null;
-  }
-
-  function handlePointerMove(e) {
-    if (dragStartYRef.current === null) return;
-    const currentY = e.clientY ?? e.touches?.[0]?.clientY ?? null;
-    if (currentY === null) return;
-    const delta = Math.max(0, currentY - dragStartYRef.current);
-    setDragOffsetPx(delta);
-  }
-
-  function handlePointerEnd() {
-    if (dragOffsetPx > 60) {
-      setDragOffsetPx(0);
-      dragStartYRef.current = null;
-      onClose?.();
-      return;
+  // Base list: nearest first when location is available, otherwise all loaded shelters.
+  const baseShelters = useMemo(() => {
+    if (allSheltersByDistance.length > 0) return allSheltersByDistance;
+    if (Array.isArray(nearbyState?.nearestShelters) && nearbyState.nearestShelters.length > 0) {
+      return nearbyState.nearestShelters;
     }
-    setDragOffsetPx(0);
-    dragStartYRef.current = null;
-  }
+    return Array.isArray(allShelters) ? allShelters : [];
+  }, [allSheltersByDistance, nearbyState?.nearestShelters, allShelters]);
 
-  function renderDistanceMeta(shelter, key) {
-    const isRoutedHere =
-      routeShelterKey === key &&
-      routeInfo &&
-      routeInfo.mode === "road" &&
-      !routeInfo.approximate;
-
-    if (isRoutedHere) {
-      return {
-        distanceText: `${routeInfo.distanceKm} km`,
-        label: "road distance",
-      };
-    }
-
-    const fallbackKm =
-      typeof shelter?.distanceKm === "number" && Number.isFinite(shelter.distanceKm)
-        ? `${shelter.distanceKm.toFixed(1)} km`
-        : "—";
-    return {
-      distanceText: fallbackKm,
-      label: isOnline ? "straight-line distance" : "straight-line distance (offline)",
-    };
-  }
-
-  function renderDetailCard(shelter, key, { forceRedBanner = false } = {}) {
-    const isRed = Boolean(shelter?.inRedZone || forceRedBanner);
-    const isVerified = shelter?.verificationStatus === "verified";
-    const statusText = isRed
-      ? "Inside red zone, not recommended"
-      : shelter?.safetyConfirmed
-        ? "Verified open"
-        : "Operational status unconfirmed";
-
-    return (
-      <div className="ds-shelter-details">
-        {isRed && (
-          <div className="ds-shelter-red-warning" role="alert">
-            <AlertTriangle size={14} strokeWidth={2} aria-hidden="true" />
-            <span>Inside red zone, not recommended</span>
-          </div>
-        )}
-        <div className="ds-shelter-detail-grid">
-          <div className="ds-shelter-detail-row">
-            <span className="ds-shelter-detail-label">Area</span>
-            <span className="ds-shelter-detail-val">{formatLocationParts(shelter)}</span>
-          </div>
-          <div className="ds-shelter-detail-row">
-            <span className="ds-shelter-detail-label">Capacity</span>
-            <span className="ds-shelter-detail-val">{formatCapacity(shelter?.capacity)}</span>
-          </div>
-          <div className="ds-shelter-detail-row">
-            <span className="ds-shelter-detail-label">Facilities</span>
-            <span className="ds-shelter-detail-val">{formatFacilities(shelter?.facilities)}</span>
-          </div>
-          <div className="ds-shelter-detail-row">
-            <span className="ds-shelter-detail-label">Source</span>
-            <span className="ds-shelter-detail-val">{shelter?.dataSource || "Unknown"}</span>
-          </div>
-          <div className="ds-shelter-detail-row">
-            <span className="ds-shelter-detail-label">Status</span>
-            <span className="ds-shelter-detail-val">
-              {statusText}
-              {!isVerified && !isRed ? " (unverified)" : ""}
-            </span>
-          </div>
-        </div>
-        {!isRed && (
-          <button
-            type="button"
-            className="ds-shelter-route-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRouteClick?.(shelter, key);
-            }}
-          >
-            <Navigation size={14} strokeWidth={2} aria-hidden="true" />
-            <span>Route</span>
-          </button>
-        )}
-      </div>
+  const filteredShelters = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    if (!q) return baseShelters;
+    return baseShelters.filter((s) =>
+      [s?.name, s?.district, s?.mandal, s?.village]
+        .filter((part) => typeof part === "string" && part.trim() !== "")
+        .some((part) => part.toLowerCase().includes(q))
     );
-  }
+  }, [baseShelters, filterQuery]);
 
-  const selectedKey = selectedShelter ? getShelterKey(selectedShelter) : null;
-  const selectedIsRedOutsideList = Boolean(
-    selectedShelter &&
-      selectedShelter.inRedZone &&
-      !nearestShelters.some((s, i) => getShelterKey(s, i) === selectedKey)
-  );
+  const hasQuery = filterQuery.trim() !== "";
 
   return (
     <section
-      className="ds-shelters-sheet"
-      aria-label="Nearby shelters"
-      style={
-        dragOffsetPx > 0
-          ? { transform: `translateY(${dragOffsetPx}px)`, transition: "none" }
-          : undefined
-      }
+      className="ds-shelters-window"
+      role="dialog"
+      aria-label="All shelters"
     >
-      <div
-        className="ds-shelters-drag-zone"
-        onTouchStart={handlePointerDown}
-        onTouchMove={handlePointerMove}
-        onTouchEnd={handlePointerEnd}
-        onTouchCancel={handlePointerEnd}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
-      >
-        <div className="ds-shelters-handle" aria-hidden="true" />
-        <div className="ds-shelters-head">
-          <div className="ds-shelters-title-wrap">
-            <h2 className="ds-shelters-title">Nearby shelters</h2>
-            <p className="ds-shelters-subtitle">
-              {state === "ready"
-                ? `${nearbyState.badgeCount} within 15 km · Nearest ${nearestShelters.length} shown`
-                : "15 km hazard-zone radius"}
-            </p>
-          </div>
+      <div className="ds-shelters-window-head">
+        <div className="ds-shelters-title-wrap">
+          <h2 className="ds-shelters-title">Shelters</h2>
+          <p className="ds-shelters-subtitle">
+            {hasLocation
+              ? state === "all_green"
+                ? "No active hazard zones within 15 km · Sorted nearest first"
+                : `${filteredShelters.length} shelter${filteredShelters.length === 1 ? "" : "s"} · Nearest first`
+              : "Location access needed for distances"}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="ds-shelters-close"
+          onClick={onClose}
+          aria-label="Close shelters view"
+        >
+          <X size={18} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="ds-shelters-search-wrap">
+        <Search
+          size={16}
+          strokeWidth={2}
+          className="ds-shelters-search-icon"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          className="ds-shelters-search-input"
+          placeholder="Search shelters by name or area..."
+          value={filterQuery}
+          onChange={(e) => setFilterQuery(e.target.value)}
+          aria-label="Search shelters by name or area"
+        />
+        {hasQuery && (
           <button
             type="button"
-            className="ds-shelters-close"
-            onClick={onClose}
-            aria-label="Close nearby shelters panel"
+            className="ds-shelters-search-clear"
+            onClick={() => setFilterQuery("")}
+            aria-label="Clear shelter search"
           >
-            <X size={18} strokeWidth={2} aria-hidden="true" />
+            <X size={14} strokeWidth={2} aria-hidden="true" />
           </button>
-        </div>
+        )}
       </div>
 
       <div className="ds-shelters-body">
-        {state === "location_required" && (
-          <div className="ds-shelters-state-card">
+        {!hasLocation && (
+          <div className="ds-shelters-state-card ds-shelters-state-card--compact">
             <p className="ds-shelters-state-text">
-              Allow location access to check shelters within 15 km, or select a
-              district manually.
+              {locationUnavailableReason
+                ? `Location access is unavailable (${locationUnavailableReason}).`
+                : "Location access is unavailable. Allow location to sort by distance, or pick a district manually."}
             </p>
-            <button
-              type="button"
-              className="ds-shelters-action-btn"
-              onClick={onRequestLocation}
-            >
-              <MapPin size={15} strokeWidth={2} aria-hidden="true" />
-              <span>Allow location</span>
-            </button>
-            {districts.length > 0 && (
-              <div className="ds-shelters-district-pick">
-                <label htmlFor="manual-district-select" className="ds-shelter-detail-label">
-                  Or pick a district
-                </label>
+            <div className="ds-shelters-inline-actions">
+              <button
+                type="button"
+                className="ds-shelters-action-btn"
+                onClick={onRequestLocation}
+              >
+                <MapPin size={14} strokeWidth={2} aria-hidden="true" />
+                <span>Allow location</span>
+              </button>
+              {districts.length > 0 && (
                 <select
                   id="manual-district-select"
                   className="ds-shelters-select"
+                  aria-label="Select district manually"
                   value={manualDistrict}
                   onChange={(e) => onSelectDistrict?.(e.target.value)}
                 >
-                  <option value="">Select district…</option>
+                  <option value="">District…</option>
                   {districts.map((dist) => (
                     <option key={dist} value={dist}>
                       {dist}
                     </option>
                   ))}
                 </select>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
 
-        {state === "no_data" && (
+        {excludedRedZoneCount > 0 && (
+          <p className="ds-shelters-red-note" role="status">
+            {excludedRedZoneCount} shelter{excludedRedZoneCount === 1 ? "" : "s"}{" "}
+            inside red zone, not recommended — excluded from list and routing.
+          </p>
+        )}
+
+        {baseShelters.length === 0 ? (
           <div className="ds-shelters-state-card">
             <p className="ds-shelters-state-text">No shelter data available yet</p>
           </div>
-        )}
-
-        {state === "all_green" && (
+        ) : filteredShelters.length === 0 ? (
           <div className="ds-shelters-state-card">
-            <p className="ds-shelters-state-text">
-              No active hazard zones within 15 km
-            </p>
+            <p className="ds-shelters-state-text">No shelters found</p>
           </div>
-        )}
+        ) : (
+          <div className="ds-shelters-list">
+            {filteredShelters.map((shelter, idx) => {
+              const key = getShelterKey(shelter, idx);
+              const isHighlighted = highlightedKey === key;
+              const isVerified = shelter?.verificationStatus === "verified";
+              const address = formatShelterAddress(shelter);
+              const distanceText =
+                typeof shelter?.distanceKm === "number" &&
+                Number.isFinite(shelter.distanceKm)
+                  ? `${shelter.distanceKm.toFixed(1)} km`
+                  : "—";
 
-        {state === "none_in_range" && (
-          <div className="ds-shelters-state-card">
-            <p className="ds-shelters-state-text">No shelters within 15 km</p>
-          </div>
-        )}
-
-        {state === "ready" && (
-          <>
-            {selectedIsRedOutsideList && (
-              <div className="ds-shelter-accordion ds-shelter-accordion--red">
-                <div className="ds-shelter-item-row">
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`ds-shelter-window-row ${isHighlighted ? "highlighted" : ""}`}
+                  onClick={() => onSelectShelter?.(shelter, key)}
+                >
                   <div className="ds-shelter-item-main">
-                    <span className="ds-shelter-item-name">
-                      {selectedShelter.name || "Unnamed shelter"}
-                    </span>
-                    <span className="ds-shelter-verify-badge ds-shelter-verify-badge--unverified">
-                      Inside red zone, not recommended
+                    <div className="ds-shelter-item-top">
+                      <span className="ds-shelter-item-name">
+                        {shelter.name || "Unnamed shelter"}
+                      </span>
+                      <span
+                        className={`ds-shelter-verify-badge ${
+                          isVerified
+                            ? "ds-shelter-verify-badge--verified"
+                            : "ds-shelter-verify-badge--unverified"
+                        }`}
+                      >
+                        {isVerified ? (
+                          <ShieldCheck size={11} strokeWidth={2} aria-hidden="true" />
+                        ) : (
+                          <ShieldQuestion size={11} strokeWidth={2} aria-hidden="true" />
+                        )}
+                        <span>{isVerified ? "Verified" : "Unverified"}</span>
+                      </span>
+                    </div>
+                    <span className="ds-shelter-address">{address}</span>
+                    <span className="ds-shelter-dist-label">
+                      {shelter.safetyConfirmed
+                        ? "Verified open"
+                        : "Operational status unconfirmed"}{" "}
+                      · Cap: {Number.isInteger(shelter.capacity) && shelter.capacity > 0 ? shelter.capacity : "Unknown"}
                     </span>
                   </div>
-                </div>
-                {renderDetailCard(selectedShelter, selectedKey, {
-                  forceRedBanner: true,
-                })}
-              </div>
-            )}
 
-            {excludedRedZoneCount > 0 && (
-              <p className="ds-shelters-red-note" role="status">
-                {excludedRedZoneCount} shelter{excludedRedZoneCount === 1 ? "" : "s"}{" "}
-                inside red zone, not recommended — excluded from list and routing.
-              </p>
-            )}
-
-            {nearestShelters.length === 0 ? (
-              <div className="ds-shelters-state-card">
-                <p className="ds-shelters-state-text">
-                  All shelters within 15 km are inside a red zone or unavailable.
-                </p>
-              </div>
-            ) : (
-              <div className="ds-shelters-list">
-                {nearestShelters.map((shelter, idx) => {
-                  const key = getShelterKey(shelter, idx);
-                  const isExpanded = expandedKey === key;
-                  const isVerified = shelter?.verificationStatus === "verified";
-                  const { distanceText, label } = renderDistanceMeta(shelter, key);
-
-                  return (
-                    <div
-                      key={key}
-                      className={`ds-shelter-accordion ${isExpanded ? "expanded" : ""}`}
-                    >
-                      <button
-                        type="button"
-                        className="ds-shelter-item-row"
-                        aria-expanded={isExpanded}
-                        onClick={() => onToggleExpand?.(isExpanded ? null : key, shelter)}
-                      >
-                        <div className="ds-shelter-item-main">
-                          <div className="ds-shelter-item-top">
-                            <span className="ds-shelter-item-name">
-                              {shelter.name || "Unnamed shelter"}
-                            </span>
-                            <span
-                              className={`ds-shelter-verify-badge ${
-                                isVerified
-                                  ? "ds-shelter-verify-badge--verified"
-                                  : "ds-shelter-verify-badge--unverified"
-                              }`}
-                            >
-                              {isVerified ? (
-                                <ShieldCheck size={11} strokeWidth={2} aria-hidden="true" />
-                              ) : (
-                                <ShieldQuestion size={11} strokeWidth={2} aria-hidden="true" />
-                              )}
-                              <span>{isVerified ? "Verified" : "Unverified"}</span>
-                            </span>
-                          </div>
-                          <span className="ds-shelter-dist-label">{label}</span>
-                        </div>
-
-                        <span className="ds-shelter-item-dist">
-                          {distanceText}
-                          {isExpanded ? (
-                            <ChevronDown size={15} strokeWidth={2.2} aria-hidden="true" />
-                          ) : (
-                            <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
-                          )}
-                        </span>
-                      </button>
-
-                      {isExpanded && renderDetailCard(shelter, key)}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
+                  <span className="ds-shelter-item-dist">
+                    {distanceText}
+                    <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
 
         {hasOsmSource && (

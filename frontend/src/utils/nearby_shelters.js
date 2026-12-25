@@ -285,6 +285,169 @@ export function computeNearbyShelters({
   };
 }
 
+export function formatShelterAddress(shelter) {
+  const parts = [shelter?.village, shelter?.mandal, shelter?.district].filter(
+    (part) => typeof part === "string" && part.trim() !== ""
+  );
+  return parts.length > 0 ? parts.join(", ") : "Address not listed";
+}
+
+function enrichShelterRecord(shelter, userLocation, redZoneFeatures) {
+  const rawDistanceKm = isValidLocation(userLocation)
+    ? haversineKm(
+        userLocation.latitude,
+        userLocation.longitude,
+        shelter.latitude,
+        shelter.longitude
+      )
+    : null;
+  const distanceKm =
+    rawDistanceKm !== null ? Number(rawDistanceKm.toFixed(2)) : null;
+  const inRedZone = isPointInRedZone(
+    shelter.latitude,
+    shelter.longitude,
+    redZoneFeatures
+  );
+  const status = String(shelter.operationalStatus || "unknown").toLowerCase();
+  const isUnusable = UNUSABLE_STATUSES.has(status);
+  const verified = shelter.verificationStatus === "verified";
+  const confirmedOpen = verified && status === "open";
+
+  return {
+    ...shelter,
+    distanceKm,
+    inRedZone,
+    isUnusable,
+    safetyConfirmed: confirmedOpen,
+    statusNote: inRedZone
+      ? "Inside red zone, not recommended"
+      : confirmedOpen
+        ? "Verified open"
+        : "Operational status unconfirmed",
+  };
+}
+
+function sortSheltersNearestFirst(a, b) {
+  const dA = typeof a.distanceKm === "number" ? a.distanceKm : Number.POSITIVE_INFINITY;
+  const dB = typeof b.distanceKm === "number" ? b.distanceKm : Number.POSITIVE_INFINITY;
+  if (dA !== dB) return dA - dB;
+  const vA = a.verificationStatus === "verified" ? 0 : 1;
+  const vB = b.verificationStatus === "verified" ? 0 : 1;
+  if (vA !== vB) return vA - vB;
+  return String(a.id ?? a.name ?? "").localeCompare(String(b.id ?? b.name ?? ""));
+}
+
+/**
+ * Returns all shelters located inside or near active RED / ORANGE zones anywhere on the map
+ * (used to display shelters automatically on the main map whenever hazard zones exist,
+ * without requiring the user to press the shelter button).
+ */
+export function getHazardZoneShelters({
+  shelters = [],
+  hazardData = null,
+  userLocation = null,
+  bufferKm = NEARBY_RADIUS_KM,
+} = {}) {
+  if (!Array.isArray(shelters) || shelters.length === 0 || !hazardData) {
+    return [];
+  }
+
+  const dangerFeatures = extractDangerZoneFeatures(hazardData);
+  const dangerPoints = (Array.isArray(hazardData?.points) ? hazardData.points : []).filter(
+    (pt) =>
+      (pt?.zone === "RED" || pt?.zone === "ORANGE") &&
+      isFiniteNumber(pt?.latitude) &&
+      isFiniteNumber(pt?.longitude)
+  );
+
+  if (dangerFeatures.length === 0 && dangerPoints.length === 0) {
+    return [];
+  }
+
+  const redZoneFeatures = extractRedZoneFeatures(hazardData);
+  const dangerDistricts = new Set(
+    [
+      ...dangerFeatures.map((f) => f?.properties?.district),
+      ...dangerPoints.map((p) => p?.district),
+    ]
+      .filter((d) => typeof d === "string" && d.trim() !== "")
+      .map((d) => d.trim().toLowerCase())
+  );
+
+  const matched = [];
+  for (const shelter of shelters) {
+    if (!isFiniteNumber(shelter?.latitude) || !isFiniteNumber(shelter?.longitude)) {
+      continue;
+    }
+
+    const districtMatch =
+      typeof shelter.district === "string" &&
+      dangerDistricts.has(shelter.district.trim().toLowerCase());
+
+    let nearDanger = districtMatch;
+    if (!nearDanger && dangerFeatures.length > 0) {
+      const sPt = turfPoint([shelter.longitude, shelter.latitude]);
+      for (const feat of dangerFeatures) {
+        try {
+          if (turfBooleanIntersects(sPt, feat)) {
+            nearDanger = true;
+            break;
+          }
+        } catch {
+          // Ignore malformed geometries and continue.
+        }
+      }
+    }
+
+    if (!nearDanger && dangerPoints.length > 0) {
+      for (const pt of dangerPoints) {
+        if (
+          haversineKm(shelter.latitude, shelter.longitude, pt.latitude, pt.longitude) <=
+          bufferKm
+        ) {
+          nearDanger = true;
+          break;
+        }
+      }
+    }
+
+    if (nearDanger) {
+      matched.push(enrichShelterRecord(shelter, userLocation, redZoneFeatures));
+    }
+  }
+
+  matched.sort(sortSheltersNearestFirst);
+  return matched;
+}
+
+/**
+ * Returns loaded shelters sorted strictly by Haversine distance from the user (nearest first),
+ * excluding RED-zone shelters from recommendations while marking them clearly if returned.
+ */
+export function getSheltersByDistance({
+  userLocation,
+  shelters = [],
+  hazardData = null,
+  limit = 25,
+} = {}) {
+  if (!isValidLocation(userLocation) || !Array.isArray(shelters) || shelters.length === 0) {
+    return [];
+  }
+  const redZoneFeatures = extractRedZoneFeatures(hazardData);
+  const enriched = [];
+  for (const shelter of shelters) {
+    if (!isFiniteNumber(shelter?.latitude) || !isFiniteNumber(shelter?.longitude)) {
+      continue;
+    }
+    const item = enrichShelterRecord(shelter, userLocation, redZoneFeatures);
+    if (!item.inRedZone && !item.isUnusable) {
+      enriched.push(item);
+    }
+  }
+  enriched.sort(sortSheltersNearestFirst);
+  return enriched.slice(0, Math.max(0, limit));
+}
+
 export function clusterShelters(
   shelters = [],
   { threshold = CLUSTER_THRESHOLD, cellSizeDeg = 0.025 } = {}

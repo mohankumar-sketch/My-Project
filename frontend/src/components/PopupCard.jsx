@@ -1,4 +1,4 @@
-import { Shield, ChevronRight, X, MapPin, AlertTriangle } from "lucide-react";
+import { Home, ChevronRight, X, MapPin, AlertTriangle } from "lucide-react";
 import { formatCardinalCoords } from "../services/locationService.js";
 
 const BADGE_MAP = {
@@ -18,15 +18,19 @@ export default function PopupCard({
   statusMessage = "Live hazard telemetry unavailable.",
   isLiveTracking = false,
   shelters = [],
-  emptyMessage = "No official shelter records loaded yet.",
+  emptyMessage = "Enable location to see distances to nearby shelters.",
   onSelectShelter,
   onClose,
 }) {
   const badge = BADGE_MAP[zoneStatus] || BADGE_MAP.UNAVAILABLE;
   const coordsText = formatCardinalCoords(latitude, longitude, 5);
+  const topTwo = Array.isArray(shelters) ? shelters.slice(0, 2) : [];
 
   return (
-    <section className="ds-popup-card" aria-label={title}>
+    <section
+      className="ds-popup-card ds-popup-card--pill"
+      aria-label={title}
+    >
       <div className="ds-popup-header ds-popup-header--divided">
         <div className="ds-popup-title-row">
           <MapPin
@@ -37,7 +41,11 @@ export default function PopupCard({
           />
           <h2 className="ds-popup-title">{title}</h2>
           {isLiveTracking && (
-            <span className="ds-live-indicator" title="Live GPS active" aria-label="Live GPS active" />
+            <span
+              className="ds-live-indicator"
+              title="Live GPS active"
+              aria-label="Live GPS active"
+            />
           )}
         </div>
 
@@ -52,7 +60,7 @@ export default function PopupCard({
               onClick={onClose}
               aria-label="Close popup card"
             >
-              <X size={16} strokeWidth={1.75} aria-hidden="true" />
+              <X size={16} strokeWidth={2} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -68,7 +76,7 @@ export default function PopupCard({
 
         <div className="ds-popup-callout">
           <AlertTriangle
-            size={16}
+            size={15}
             strokeWidth={2}
             className="ds-popup-callout-icon"
             aria-hidden="true"
@@ -77,57 +85,49 @@ export default function PopupCard({
         </div>
       </div>
 
-      <div className="ds-popup-shelters-head">
-        <span className="ds-popup-section-label">NEAREST SHELTERS</span>
-        <span className="ds-popup-nav-hint">Click to navigate</span>
-      </div>
-
-      {shelters.length === 0 ? (
-        <p className="hint-text" style={{ margin: 0 }}>
-          {emptyMessage}
-        </p>
-      ) : (
-        <div className="ds-shelter-list">
-          {shelters.map((shelter, idx) => {
-            const key = shelter.id ?? `${shelter.name ?? "shelter"}-${idx}`;
-            const distanceText =
-              typeof shelter.distanceKm === "number" && Number.isFinite(shelter.distanceKm)
-                ? `${shelter.distanceKm.toFixed(1)} km`
-                : "—";
-            const statusText = shelter.safetyConfirmed
-              ? null
-              : `status unconfirmed · Cap: ${shelter.capacity ?? "Unknown"}`;
-
-            return (
-              <button
-                key={key}
-                type="button"
-                className="ds-shelter-row"
-                onClick={() => onSelectShelter?.(shelter)}
-              >
-                <Shield
-                  size={18}
-                  strokeWidth={1.75}
-                  className="ds-shelter-icon"
-                  aria-hidden="true"
-                />
-                <div className="ds-shelter-info">
-                  <div className="ds-shelter-name">
-                    {shelter.name || "Unnamed shelter"}
-                  </div>
-                  {statusText && (
-                    <div className="ds-shelter-meta">{statusText}</div>
-                  )}
-                </div>
-                <span className="ds-shelter-distance">
-                  {distanceText}
-                  <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
-                </span>
-              </button>
-            );
-          })}
+      <div className="ds-popup-bottom-shelters">
+        <div className="ds-popup-shelters-head">
+          <span className="ds-popup-section-label">NEAREST SHELTERS</span>
         </div>
-      )}
+
+        {topTwo.length === 0 ? (
+          <p className="ds-popup-empty-shelter">{emptyMessage}</p>
+        ) : (
+          <div className="ds-shelter-list ds-shelter-list--compact">
+            {topTwo.map((shelter, idx) => {
+              const key = shelter.id ?? `${shelter.name ?? "shelter"}-${idx}`;
+              const distanceText =
+                typeof shelter.distanceKm === "number" &&
+                Number.isFinite(shelter.distanceKm)
+                  ? `${shelter.distanceKm.toFixed(1)} km`
+                  : "—";
+
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className="ds-shelter-row ds-shelter-row--pill"
+                  onClick={() => onSelectShelter?.(shelter, key)}
+                >
+                  <Home
+                    size={15}
+                    strokeWidth={1.85}
+                    className="ds-shelter-icon"
+                    aria-hidden="true"
+                  />
+                  <span className="ds-shelter-name">
+                    {shelter.name || "Unnamed shelter"}
+                  </span>
+                  <span className="ds-shelter-distance">
+                    {distanceText}
+                    <ChevronRight size={14} strokeWidth={2.2} aria-hidden="true" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

@@ -91,6 +91,14 @@ describe("shelter_map helpers", () => {
     expect(markerOpts.iconSize).toEqual([20, 20]);
     expect(markerOpts.className).toContain("ds-shelter-svg-marker--red");
 
+    const highlightedOpts = buildShelterMarkerIconOptions(
+      { verificationStatus: "verified" },
+      { highlighted: true }
+    );
+    expect(highlightedOpts.iconSize).toEqual([26, 26]);
+    expect(highlightedOpts.className).toContain("ds-shelter-svg-marker--highlighted");
+    expect(highlightedOpts.html).toContain("#2563EB");
+
     const clusterOpts = buildClusterIconOptions({ count: 62, anyInRedZone: false });
     expect(clusterOpts.html).toContain("62");
   });

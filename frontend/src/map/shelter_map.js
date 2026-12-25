@@ -107,19 +107,28 @@ export function buildShelterPopupHtml(shelter) {
   ].join("");
 }
 
-export function buildShelterIconSvg(shelter, { inRedZone = false } = {}) {
+export function buildShelterIconSvg(
+  shelter,
+  { inRedZone = false, highlighted = false } = {}
+) {
   const isVerified = shelter?.verificationStatus === "verified";
   const dimmed = Boolean(inRedZone || shelter?.inRedZone);
   const stroke = isVerified ? "#16A34A" : "#6B7280";
   const fill = isVerified ? "rgba(22,163,74,0.12)" : "rgba(107,114,128,0.10)";
-  const opacity = dimmed ? "0.4" : "1";
+  const opacity = dimmed && !highlighted ? "0.4" : "1";
+  const size = highlighted ? 26 : 20;
 
   const unknownBadge = isVerified
     ? ""
     : `<circle cx="15.5" cy="4.5" r="3.6" fill="#ffffff" stroke="#6B7280" stroke-width="1"/><text x="15.5" y="6.8" text-anchor="middle" font-size="6.2" font-weight="700" font-family="system-ui,sans-serif" fill="#374151">?</text>`;
 
+  const highlightRing = highlighted
+    ? `<circle cx="10" cy="10" r="9.2" fill="rgba(37,99,235,0.14)" stroke="#2563EB" stroke-width="1.3"/>`
+    : "";
+
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" style="opacity:${opacity};display:block;" aria-hidden="true">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 20 20" style="opacity:${opacity};display:block;" aria-hidden="true">` +
+    highlightRing +
     `<path d="M3 9.5L10 3.5L17 9.5V16.8H3V9.5Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-dasharray="2.1 1.6" stroke-linejoin="round" stroke-linecap="round"/>` +
     `<path d="M8 16.8V12.5H12V16.8" fill="none" stroke="${stroke}" stroke-width="1.2" stroke-dasharray="1.8 1.4" stroke-linejoin="round"/>` +
     unknownBadge +
@@ -129,11 +138,20 @@ export function buildShelterIconSvg(shelter, { inRedZone = false } = {}) {
 
 export function buildShelterMarkerIconOptions(shelter, options = {}) {
   const dimmed = Boolean(options.inRedZone || shelter?.inRedZone);
+  const highlighted = Boolean(options.highlighted);
+  const size = highlighted ? 26 : 20;
+  const anchor = size / 2;
   return {
-    className: `ds-shelter-svg-marker ${dimmed ? "ds-shelter-svg-marker--red" : ""}`,
+    className: [
+      "ds-shelter-svg-marker",
+      dimmed ? "ds-shelter-svg-marker--red" : "",
+      highlighted ? "ds-shelter-svg-marker--highlighted" : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
     html: buildShelterIconSvg(shelter, options),
-    iconSize: [20, 20],
-    iconAnchor: [10, 10],
+    iconSize: [size, size],
+    iconAnchor: [anchor, anchor],
   };
 }
 
@@ -378,7 +396,10 @@ export function createShelterMap(container, options = {}) {
     renderTier(composed.redFeatures, TIER_STYLES.RED, redLayer);
   }
 
-  function setShelters(shelters = [], { onShelterClick, clusterThreshold = CLUSTER_THRESHOLD } = {}) {
+  function setShelters(
+    shelters = [],
+    { onShelterClick, highlightedKey = null, clusterThreshold = CLUSTER_THRESHOLD } = {}
+  ) {
     sheltersLayer.clearLayers();
     if (!Array.isArray(shelters) || shelters.length === 0) {
       return;
@@ -411,13 +432,20 @@ export function createShelterMap(container, options = {}) {
         continue;
       }
 
+      const key =
+        shelter.id ??
+        `${shelter.name ?? "shelter"}-${shelter.latitude}-${shelter.longitude}`;
+      const highlighted = Boolean(highlightedKey && key === highlightedKey);
       const inRed = Boolean(shelter.inRedZone);
       const marker = L.marker([shelter.latitude, shelter.longitude], {
-        icon: L.divIcon(buildShelterMarkerIconOptions(shelter, { inRedZone: inRed })),
+        icon: L.divIcon(
+          buildShelterMarkerIconOptions(shelter, { inRedZone: inRed, highlighted })
+        ),
         title: inRed
           ? `${shelter.name || "Unnamed shelter"} — Inside red zone, not recommended`
           : shelter.name || "Unnamed shelter",
         opacity: 1,
+        zIndexOffset: highlighted ? 500 : 0,
       });
 
       const tooltipLabel = inRed
@@ -425,7 +453,7 @@ export function createShelterMap(container, options = {}) {
         : shelter.name || "Unnamed shelter";
       marker.bindTooltip(escapeHtml(tooltipLabel), {
         direction: "top",
-        offset: [0, -10],
+        offset: [0, highlighted ? -14 : -10],
       });
 
       if (typeof onShelterClick === "function") {
@@ -434,6 +462,22 @@ export function createShelterMap(container, options = {}) {
         marker.bindPopup(buildShelterPopupHtml(shelter));
       }
       marker.addTo(sheltersLayer);
+    }
+  }
+
+  function focusShelter(shelter, { zoom = 14 } = {}) {
+    if (
+      !shelter ||
+      typeof shelter.latitude !== "number" ||
+      typeof shelter.longitude !== "number"
+    ) {
+      return;
+    }
+    const targetZoom = Math.max(map.getZoom() || 0, zoom);
+    if (typeof map.flyTo === "function") {
+      map.flyTo([shelter.latitude, shelter.longitude], targetZoom, { duration: 0.45 });
+    } else {
+      map.setView([shelter.latitude, shelter.longitude], targetZoom);
     }
   }
 
@@ -497,6 +541,7 @@ export function createShelterMap(container, options = {}) {
     setUserRadiusCircle,
     setHazardZones,
     setShelters,
+    focusShelter,
     setRoute,
     focusGeometry,
     fitToContent,

@@ -8,11 +8,10 @@ export default function FloatingControls({
   shelterCount = 0,
   onLocationClick,
   onSheltersClick,
-  lifted = false,
 }) {
   return (
     <div
-      className={`ds-bottom-left-stack ${lifted ? "ds-bottom-left-stack--lifted" : ""}`}
+      className="ds-bottom-left-stack"
       role="region"
       aria-label="Location, nearby shelters, and risk legend"
     >
@@ -24,23 +23,26 @@ export default function FloatingControls({
         disabled={isLocating}
         onClick={onLocationClick}
       >
-        <span className="ds-float-btn-face">
-          <LocateFixed size={20} strokeWidth={1.75} aria-hidden="true" />
+        <span className="ds-float-btn-face ds-float-btn-face--pill">
+          <LocateFixed size={20} strokeWidth={1.85} aria-hidden="true" />
         </span>
       </button>
 
       <button
         type="button"
-        className={`ds-float-btn ds-shelter-toggle-btn ${isSheltersOpen ? "active-red" : ""}`}
+        className={`ds-float-btn ds-shelter-toggle-btn ds-float-btn--round ${isSheltersOpen ? "active-red" : ""}`}
         aria-label="Nearby shelters"
         aria-pressed={isSheltersOpen}
         onClick={onSheltersClick}
       >
-        <span className="ds-float-btn-face">
-          <Home size={20} strokeWidth={1.75} aria-hidden="true" />
+        <span className="ds-float-btn-face ds-float-btn-face--pill ds-float-btn-face--round">
+          <Home size={20} strokeWidth={1.85} aria-hidden="true" />
         </span>
         {shelterCount > 0 && (
-          <span className="ds-float-count-badge" aria-label={`${shelterCount} shelters in range`}>
+          <span
+            className="ds-float-count-badge"
+            aria-label={`${shelterCount} shelters in range`}
+          >
             {shelterCount > 99 ? "99+" : shelterCount}
           </span>
         )}

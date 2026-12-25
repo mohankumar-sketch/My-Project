@@ -4,6 +4,7 @@ import PopupCard from "../components/PopupCard.jsx";
 import AlertsPanel from "../components/AlertsPanel.jsx";
 import FloatingControls from "../components/FloatingControls.jsx";
 import NearbySheltersPanel from "../components/NearbySheltersPanel.jsx";
+import MapAttribution from "../components/MapAttribution.jsx";
 import { createShelterMap } from "../map/shelter_map.js";
 import { loadShelters } from "../utils/shelter_loader.js";
 import {
@@ -15,9 +16,15 @@ import {
 import {
   NEARBY_RADIUS_KM,
   computeNearbyShelters,
+  getHazardZoneShelters,
+  getSheltersByDistance,
   hasOsmShelterSource,
   shouldRecomputeLocation,
 } from "../utils/nearby_shelters.js";
+import {
+  createPlaceSearchClient,
+  searchLocalEntities,
+} from "../services/searchService.js";
 import { createNotificationDispatcher } from "../utils/notifications.js";
 import {
   cacheSheltersSnapshot,
@@ -146,13 +153,32 @@ export default function MapPage({
   const [toast, setToast] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [showPopup, setShowPopup] = useState(false);
+  const [placeResults, setPlaceResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState(null);
+  // Show the compact "You are here" card (Image 1) directly on entering the map page.
+  // Nearby shelters panel (Image 2) opens when tapping the shelter (home) button or a marker.
+  const [showPopup, setShowPopup] = useState(true);
   const [showSheltersPanel, setShowSheltersPanel] = useState(false);
   const [selectedShelter, setSelectedShelter] = useState(null);
-  const [expandedShelterKey, setExpandedShelterKey] = useState(null);
+  const [highlightedShelterKey, setHighlightedShelterKey] = useState(null);
+  const [attributionOpen, setAttributionOpen] = useState(false);
   const [routeInfo, setRouteInfo] = useState(null);
-  const [routeShelterKey, setRouteShelterKey] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
+
+  const searchClient = useMemo(
+    () =>
+      createPlaceSearchClient({
+        geocoderUrl: import.meta.env.VITE_GEOCODER_URL || undefined,
+      }),
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      searchClient.cancelPending();
+    };
+  }, [searchClient]);
 
   useEffect(() => {
     showAlertsRef.current = showAlerts;
@@ -270,7 +296,12 @@ export default function MapPage({
   useEffect(() => {
     if (typeof registerBackHandler !== "function") return undefined;
     registerBackHandler(() => {
+      if (attributionOpen) {
+        setAttributionOpen(false);
+        return true;
+      }
       if (searchOpen) {
+        searchClient.cancelPending();
         setSearchOpen(false);
         return true;
       }
@@ -289,7 +320,15 @@ export default function MapPage({
       return false;
     });
     return () => registerBackHandler(null);
-  }, [registerBackHandler, searchOpen, showAlerts, showSheltersPanel, showPopup]);
+  }, [
+    registerBackHandler,
+    attributionOpen,
+    searchOpen,
+    searchClient,
+    showAlerts,
+    showSheltersPanel,
+    showPopup,
+  ]);
 
   const notifier = useMemo(
     () =>
@@ -453,49 +492,89 @@ export default function MapPage({
     [hazardState.data]
   );
 
-  const filteredShelters = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return shelterBundle.shelters;
-    return shelterBundle.shelters.filter((s) =>
-      [s.name, s.district, s.mandal, s.village]
-        .filter(Boolean)
-        .some((field) => field.toLowerCase().includes(q))
-    );
-  }, [shelterBundle.shelters, searchQuery]);
+  const districtFeatures = useMemo(
+    () =>
+      Array.isArray(hazardState.data?.zones?.districts?.features)
+        ? hazardState.data.zones.districts.features
+        : [],
+    [hazardState.data]
+  );
+
+  const localSearchResults = useMemo(
+    () =>
+      searchLocalEntities({
+        query: searchQuery,
+        districts: districtFeatures,
+        shelters: shelterBundle.shelters,
+        maxResults: 6,
+      }),
+    [searchQuery, districtFeatures, shelterBundle.shelters]
+  );
 
   const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    const results = [];
-
-    const districtFeatures = Array.isArray(hazardState.data?.zones?.districts?.features)
-      ? hazardState.data.zones.districts.features
-      : [];
-    for (const feature of districtFeatures) {
-      const name = feature?.properties?.district;
-      if (name && name.toLowerCase().includes(q)) {
-        results.push({
-          key: `district:${name}`,
-          type: "district",
-          title: name,
-          subtitle: `District · ${feature.properties.zone || "UNAVAILABLE"}`,
-          feature,
-        });
+    const merged = [...localSearchResults];
+    const seen = new Set(merged.map((item) => item.key));
+    for (const place of placeResults) {
+      if (!seen.has(place.key)) {
+        seen.add(place.key);
+        merged.push(place);
       }
     }
+    return merged.slice(0, 10);
+  }, [localSearchResults, placeResults]);
 
-    for (const shelter of filteredShelters.slice(0, 6)) {
-      results.push({
-        key: `shelter:${shelter.id ?? shelter.name}`,
-        type: "shelter",
-        title: shelter.name || "Unnamed shelter",
-        subtitle: [shelter.district, shelter.mandal].filter(Boolean).join(" / ") || "Shelter",
-        shelter,
-      });
+  const handlePlaceSearchSubmit = useCallback(
+    async (rawQuery) => {
+      const trimmed = String(rawQuery || "").trim();
+      if (!trimmed) {
+        searchClient.cancelPending();
+        setPlaceResults([]);
+        setSearchLoading(false);
+        setSearchError(null);
+        return;
+      }
+      if (!isOnline) {
+        setSearchError("Offline: showing local district and shelter matches only.");
+        return;
+      }
+      setSearchLoading(true);
+      setSearchError(null);
+      const outcome = await searchClient.searchPlaces(trimmed);
+      if (outcome.aborted) return;
+      setSearchLoading(false);
+      setPlaceResults(outcome.results);
+      if (outcome.error) {
+        setSearchError(outcome.error);
+      }
+    },
+    [searchClient, isOnline]
+  );
+
+  // Debounced autocomplete ONLY if an autocomplete-capable provider is configured.
+  // Public OSM Nominatim forbids autocomplete, so we run explicit Enter/Go submits instead.
+  useEffect(() => {
+    if (!searchOpen) {
+      searchClient.cancelPending();
+      return undefined;
     }
-
-    return results.slice(0, 8);
-  }, [searchQuery, hazardState.data, filteredShelters]);
+    if (!searchQuery.trim()) {
+      searchClient.cancelPending();
+      setPlaceResults([]);
+      setSearchError(null);
+      setSearchLoading(false);
+      return undefined;
+    }
+    if (!searchClient.autocompleteAllowed) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      handlePlaceSearchSubmit(searchQuery);
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      searchClient.cancelPending();
+    };
+  }, [searchOpen, searchQuery, searchClient, handlePlaceSearchSubmit]);
 
   const effectiveNearbyLocation = useMemo(() => {
     if (nearbyPosition) return nearbyPosition;
@@ -517,6 +596,52 @@ export default function MapPage({
     [effectiveNearbyLocation, shelterBundle.shelters, hazardState.data]
   );
 
+  const hazardZoneShelters = useMemo(
+    () =>
+      getHazardZoneShelters({
+        shelters: shelterBundle.shelters,
+        hazardData: hazardState.data,
+        userLocation: effectiveNearbyLocation,
+        bufferKm: NEARBY_RADIUS_KM,
+      }),
+    [shelterBundle.shelters, hazardState.data, effectiveNearbyLocation]
+  );
+
+  const allSheltersByDistance = useMemo(
+    () =>
+      getSheltersByDistance({
+        userLocation: effectiveNearbyLocation,
+        shelters: shelterBundle.shelters,
+        hazardData: hazardState.data,
+        limit: 10,
+      }),
+    [effectiveNearbyLocation, shelterBundle.shelters, hazardState.data]
+  );
+
+  // Main map markers: automatically display shelters for any RED/ORANGE hazard zones on the map,
+  // plus user's in-range shelters, plus any shelter explicitly highlighted from the list.
+  const visibleMapShelters = useMemo(() => {
+    const map = new Map();
+    for (const s of hazardZoneShelters) {
+      map.set(getShelterKey(s), s);
+    }
+    for (const s of nearbyState.inRangeShelters) {
+      map.set(getShelterKey(s), s);
+    }
+    if (selectedShelter && highlightedShelterKey) {
+      const selKey = getShelterKey(selectedShelter);
+      if (selKey === highlightedShelterKey && !map.has(selKey)) {
+        map.set(selKey, selectedShelter);
+      }
+    }
+    return [...map.values()];
+  }, [
+    hazardZoneShelters,
+    nearbyState.inRangeShelters,
+    selectedShelter,
+    highlightedShelterKey,
+  ]);
+
   const nearestResult = useMemo(() => {
     if (!effectiveNearbyLocation) {
       return {
@@ -535,12 +660,59 @@ export default function MapPage({
   const handleShelterMarkerClick = useCallback((shelter) => {
     const key = getShelterKey(shelter);
     setSelectedShelter(shelter);
-    setExpandedShelterKey(key);
+    setHighlightedShelterKey(key);
     setShowSheltersPanel(true);
     setShowPopup(false);
     setShowAlerts(false);
     setSearchOpen(false);
+    mapCtrlRef.current?.focusShelter(shelter);
   }, []);
+
+  const handleSelectShelterFromWindow = useCallback((shelter, explicitKey = null) => {
+    if (!shelter) return;
+    const key = explicitKey ?? getShelterKey(shelter);
+    setSelectedShelter(shelter);
+    setHighlightedShelterKey(key);
+    // Close the full floating window and highlight the chosen shelter on the map.
+    setShowSheltersPanel(false);
+    setShowPopup(true);
+    mapCtrlRef.current?.focusShelter(shelter);
+  }, []);
+
+  const handleSelectShelter = useCallback(
+    async (shelter) => {
+      if (!shelter || shelter.inRedZone) return;
+      setShowAlerts(false);
+      if (!mapCtrlRef.current) return;
+      const origin = livePosition || effectiveNearbyLocation;
+      if (!origin) {
+        mapCtrlRef.current.focusShelter(shelter);
+        return;
+      }
+      const route = await calculateShortestRoute({
+        userLocation: origin,
+        shelter,
+        redZoneFeatures,
+        isOnline,
+        orsApiKey: import.meta.env.VITE_ORS_API_KEY || null,
+      });
+      setRouteInfo(route);
+      mapCtrlRef.current.setRoute(route);
+    },
+    [livePosition, effectiveNearbyLocation, redZoneFeatures, isOnline]
+  );
+
+  const handleSelectNearestFromMainPanel = useCallback(
+    (shelter, explicitKey = null) => {
+      if (!shelter) return;
+      const key = explicitKey ?? getShelterKey(shelter);
+      setSelectedShelter(shelter);
+      setHighlightedShelterKey(key);
+      mapCtrlRef.current?.focusShelter(shelter);
+      void handleSelectShelter(shelter);
+    },
+    [handleSelectShelter]
+  );
 
   useEffect(() => {
     const ctrl = mapCtrlRef.current;
@@ -551,16 +723,16 @@ export default function MapPage({
       visible: Boolean(effectiveNearbyLocation),
       radiusKm: NEARBY_RADIUS_KM,
     });
-    // Visibility rule: show shelter markers only when location is known, within 15 km,
-    // and at least one RED/ORANGE hazard zone intersects the 15 km circle.
-    ctrl.setShelters(nearbyState.inRangeShelters, {
+    ctrl.setShelters(visibleMapShelters, {
       onShelterClick: handleShelterMarkerClick,
+      highlightedKey: highlightedShelterKey,
     });
   }, [
     apBoundary,
     hazardState.data,
     effectiveNearbyLocation,
-    nearbyState.inRangeShelters,
+    visibleMapShelters,
+    highlightedShelterKey,
     handleShelterMarkerClick,
   ]);
 
@@ -578,44 +750,27 @@ export default function MapPage({
         hazardState.data.zones.gridCells.features.length > 0) ||
       (Array.isArray(hazardState.data?.zones?.districts?.features) &&
         hazardState.data.zones.districts.features.length > 0) ||
-      filteredShelters.length > 0;
+      shelterBundle.shelters.length > 0;
     if (!boundsValid) {
       ctrl.map.setView([0, 0], 2);
     }
-  }, [livePosition, apBoundary, hazardState.data, filteredShelters]);
-
-  async function handleSelectShelter(shelter, explicitKey = null) {
-    if (!shelter || shelter.inRedZone) return;
-    const key = explicitKey ?? getShelterKey(shelter);
-    setShowAlerts(false);
-    if (!mapCtrlRef.current) return;
-    const origin = livePosition || effectiveNearbyLocation;
-    if (!origin) {
-      mapCtrlRef.current.map.setView([shelter.latitude, shelter.longitude], 14);
-      return;
-    }
-    const route = await calculateShortestRoute({
-      userLocation: origin,
-      shelter,
-      redZoneFeatures,
-      isOnline,
-      orsApiKey: import.meta.env.VITE_ORS_API_KEY || null,
-    });
-    setRouteInfo(route);
-    setRouteShelterKey(key);
-    mapCtrlRef.current.setRoute(route);
-  }
+  }, [livePosition, apBoundary, hazardState.data, shelterBundle.shelters]);
 
   function handleSelectSearchResult(item) {
+    searchClient.cancelPending();
     setSearchQuery("");
+    setPlaceResults([]);
+    setSearchError(null);
     if (item.type === "district" && item.feature?.geometry) {
       mapCtrlRef.current?.focusGeometry(item.feature.geometry);
     } else if (item.type === "shelter" && item.shelter) {
       handleShelterMarkerClick(item.shelter);
-      mapCtrlRef.current?.map?.setView(
-        [item.shelter.latitude, item.shelter.longitude],
-        14
-      );
+    } else if (
+      item.type === "place" &&
+      typeof item.latitude === "number" &&
+      typeof item.longitude === "number"
+    ) {
+      mapCtrlRef.current?.map?.setView([item.latitude, item.longitude], 12);
     }
   }
 
@@ -691,11 +846,15 @@ export default function MapPage({
   const hasRenderableCenter =
     Boolean(livePosition) ||
     Boolean(apBoundary) ||
-    filteredShelters.length > 0 ||
+    shelterBundle.shelters.length > 0 ||
     (Array.isArray(hazardState.data?.zones?.gridCells?.features) &&
       hazardState.data.zones.gridCells.features.length > 0) ||
     (Array.isArray(hazardState.data?.zones?.districts?.features) &&
       hazardState.data.zones.districts.features.length > 0);
+
+  const searchNotice = !searchClient.autocompleteAllowed
+    ? "Press Enter or Go to search places."
+    : null;
 
   return (
     <main className="map-screen map-screen--fullbleed">
@@ -708,14 +867,30 @@ export default function MapPage({
           searchOpen={searchOpen}
           searchQuery={searchQuery}
           searchResults={searchResults}
+          searchLoading={searchLoading}
+          searchError={searchError}
+          searchNotice={searchNotice}
           unreadCount={unreadCount}
           alertsOpen={showAlerts}
           onHomeClick={onHomeClick}
           onSearchToggle={(open) => {
             setSearchOpen(open);
-            if (open) setShowAlerts(false);
+            if (!open) {
+              searchClient.cancelPending();
+              setSearchError(null);
+            } else {
+              setShowAlerts(false);
+            }
           }}
-          onSearchChange={setSearchQuery}
+          onSearchChange={(val) => {
+            setSearchQuery(val);
+            setSearchError(null);
+            if (!val.trim()) {
+              searchClient.cancelPending();
+              setPlaceResults([]);
+            }
+          }}
+          onSearchSubmit={handlePlaceSearchSubmit}
           onSelectResult={handleSelectSearchResult}
           onBellClick={handleBellClick}
         />
@@ -797,9 +972,13 @@ export default function MapPage({
             zoneDescription={zoneDescription}
             statusMessage={statusMessage}
             isLiveTracking={isTrackingLive}
-            shelters={nearestResult.shelters}
-            emptyMessage="No matching shelter records found."
-            onSelectShelter={handleSelectShelter}
+            shelters={
+              nearestResult.shelters.length > 0
+                ? nearestResult.shelters.slice(0, 2)
+                : allSheltersByDistance.slice(0, 2)
+            }
+            emptyMessage="Allow location to see distances to the 2 nearest shelters."
+            onSelectShelter={handleSelectNearestFromMainPanel}
             onClose={() => setShowPopup(false)}
           />
         )}
@@ -807,19 +986,14 @@ export default function MapPage({
         {showSheltersPanel && (
           <NearbySheltersPanel
             nearbyState={nearbyState}
-            selectedShelter={selectedShelter}
-            expandedKey={expandedShelterKey}
-            onToggleExpand={(nextKey, shelter) => {
-              setExpandedShelterKey(nextKey);
-              setSelectedShelter(shelter || null);
-            }}
-            onRouteClick={handleSelectShelter}
-            routeInfo={routeInfo}
-            routeShelterKey={routeShelterKey}
-            isOnline={isOnline}
+            allSheltersByDistance={allSheltersByDistance}
+            allShelters={shelterBundle.shelters}
+            highlightedKey={highlightedShelterKey}
+            locationUnavailableReason={liveLocationError?.message ?? null}
             hasOsmSource={osmSourcePresent}
             districts={availableDistricts}
             manualDistrict={manualDistrict}
+            onSelectShelter={handleSelectShelterFromWindow}
             onSelectDistrict={(dist) => {
               setManualDistrict(dist);
               const refLoc = getDistrictReferenceLocation(hazardState.data, dist);
@@ -828,24 +1002,27 @@ export default function MapPage({
               }
             }}
             onRequestLocation={() => onChangeLocation?.()}
-            onClose={() => setShowSheltersPanel(false)}
+            onClose={() => {
+              setShowSheltersPanel(false);
+              setShowPopup(true);
+            }}
           />
         )}
 
         <FloatingControls
           isLocationActive={Boolean(livePosition)}
           isSheltersOpen={showSheltersPanel}
-          shelterCount={nearbyState.badgeCount}
-          lifted={showSheltersPanel}
+          shelterCount={nearbyState.badgeCount || hazardZoneShelters.length}
           onLocationClick={handleLocationButtonClick}
           onSheltersClick={handleSheltersButtonClick}
         />
 
-        {osmSourcePresent && (
-          <div className="ds-osm-attribution" aria-label="Map and shelter data attribution">
-            © OpenStreetMap contributors
-          </div>
-        )}
+        <MapAttribution
+          open={attributionOpen}
+          hasOsmShelterSource={osmSourcePresent}
+          onToggle={() => setAttributionOpen((prev) => !prev)}
+          onClose={() => setAttributionOpen(false)}
+        />
       </div>
     </main>
   );

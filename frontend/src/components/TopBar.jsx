@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Search, Bell, X, MapPin, Shield } from "lucide-react";
+import { Search, Bell, X, MapPin, Shield, Loader2 } from "lucide-react";
 
 export default function TopBar({
   brand = "ALERTX",
@@ -7,11 +7,15 @@ export default function TopBar({
   searchOpen = false,
   searchQuery = "",
   searchResults = [],
+  searchLoading = false,
+  searchError = null,
+  searchNotice = null,
   unreadCount = 0,
   alertsOpen = false,
   onHomeClick,
   onSearchToggle,
   onSearchChange,
+  onSearchSubmit,
   onSelectResult,
   onBellClick,
 }) {
@@ -25,6 +29,13 @@ export default function TopBar({
     return undefined;
   }, [searchOpen]);
 
+  function handleFormSubmit(e) {
+    e.preventDefault();
+    if (searchQuery.trim() !== "") {
+      onSearchSubmit?.(searchQuery);
+    }
+  }
+
   return (
     <div className="ds-dock-anchor">
       <nav
@@ -32,22 +43,41 @@ export default function TopBar({
         aria-label="Primary map dock"
       >
         {searchOpen ? (
-          <div className="ds-dock-search-bar">
-            <Search
-              size={18}
-              strokeWidth={1.75}
-              className="ds-dock-search-icon"
-              aria-hidden="true"
-            />
+          <form className="ds-dock-search-bar" onSubmit={handleFormSubmit} role="search">
+            {searchLoading ? (
+              <Loader2
+                size={18}
+                strokeWidth={2}
+                className="ds-dock-search-icon ds-spin"
+                aria-label="Searching"
+              />
+            ) : (
+              <Search
+                size={18}
+                strokeWidth={1.75}
+                className="ds-dock-search-icon"
+                aria-hidden="true"
+              />
+            )}
             <input
               ref={inputRef}
               type="search"
               className="ds-dock-search-input"
-              placeholder="Search district or shelter..."
+              placeholder="Search district, shelter, or place..."
               value={searchQuery}
               onChange={(e) => onSearchChange?.(e.target.value)}
-              aria-label="Search district or shelter"
+              aria-label="Search district, shelter, or place"
             />
+            {searchQuery.trim() !== "" && (
+              <button
+                type="submit"
+                className="ds-dock-search-go"
+                aria-label="Search places"
+                disabled={searchLoading}
+              >
+                Go
+              </button>
+            )}
             <button
               type="button"
               className="ds-dock-icon-btn"
@@ -59,7 +89,7 @@ export default function TopBar({
             >
               <X size={18} strokeWidth={1.75} aria-hidden="true" />
             </button>
-          </div>
+          </form>
         ) : (
           <>
             <button
@@ -78,7 +108,7 @@ export default function TopBar({
               type="button"
               className="ds-dock-icon-btn"
               onClick={() => onSearchToggle?.(true)}
-              aria-label="Search district or shelter"
+              aria-label="Search district, shelter, or place"
               aria-expanded={searchOpen}
             >
               <Search size={19} strokeWidth={1.75} aria-hidden="true" />
@@ -106,50 +136,69 @@ export default function TopBar({
         )}
       </nav>
 
-      {searchOpen && searchQuery.trim() !== "" && (
+      {searchOpen && (searchQuery.trim() !== "" || searchLoading) && (
         <div
           className="ds-search-dropdown"
           role="listbox"
           aria-label="Search results"
         >
-          {searchResults.length === 0 ? (
+          {searchLoading && (
+            <div className="ds-search-loading" role="status">
+              <Loader2 size={14} strokeWidth={2} className="ds-spin" aria-hidden="true" />
+              <span>Searching places…</span>
+            </div>
+          )}
+
+          {searchError && (
+            <div className="ds-search-error" role="alert">
+              {searchError}
+            </div>
+          )}
+
+          {searchResults.length === 0 && !searchLoading ? (
             <div className="ds-search-empty">
               No matching districts or shelters found.
+              {searchNotice ? ` ${searchNotice}` : ""}
             </div>
           ) : (
-            searchResults.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                role="option"
-                aria-selected="false"
-                className="ds-search-result"
-                onClick={() => {
-                  onSelectResult?.(item);
-                  onSearchToggle?.(false);
-                }}
-              >
-                {item.type === "district" ? (
-                  <MapPin
-                    size={16}
-                    strokeWidth={1.75}
-                    className="ds-search-result-icon"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Shield
-                    size={16}
-                    strokeWidth={1.75}
-                    className="ds-search-result-icon"
-                    aria-hidden="true"
-                  />
-                )}
-                <div className="ds-search-result-text">
-                  <span className="ds-search-result-title">{item.title}</span>
-                  <span className="ds-search-result-sub">{item.subtitle}</span>
-                </div>
-              </button>
-            ))
+            <>
+              {searchResults.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="option"
+                  aria-selected="false"
+                  className="ds-search-result"
+                  onClick={() => {
+                    onSelectResult?.(item);
+                    onSearchToggle?.(false);
+                  }}
+                >
+                  {item.type === "shelter" ? (
+                    <Shield
+                      size={16}
+                      strokeWidth={1.75}
+                      className="ds-search-result-icon"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <MapPin
+                      size={16}
+                      strokeWidth={1.75}
+                      className="ds-search-result-icon"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="ds-search-result-text">
+                    <span className="ds-search-result-title">{item.title}</span>
+                    <span className="ds-search-result-sub">{item.subtitle}</span>
+                  </div>
+                </button>
+              ))}
+              {searchNotice && !searchLoading && (
+                <div className="ds-search-hint">{searchNotice}</div>
+              )}
+            </>
           )}
         </div>
       )}

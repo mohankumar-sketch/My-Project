@@ -2,6 +2,9 @@ import { describe, it, expect } from "vitest";
 import {
   NEARBY_RADIUS_KM,
   computeNearbyShelters,
+  getHazardZoneShelters,
+  getSheltersByDistance,
+  formatShelterAddress,
   shouldRecomputeLocation,
   clusterShelters,
   hasOsmShelterSource,
@@ -251,5 +254,32 @@ describe("nearby_shelters", () => {
     expect(clustered.clusters.length).toBeGreaterThan(0);
     expect(hasOsmShelterSource(many)).toBe(true);
     expect(hasOsmShelterSource([{ dataSource: "APSDMA" }])).toBe(false);
+  });
+
+  it("automatically finds shelters for RED/ORANGE zones and sorts distance list with safe address formatting", () => {
+    const shelters = [
+      { id: "far-safe", name: "Far Safe", district: "Guntur", mandal: null, village: null, latitude: 16.9, longitude: 80.6, verificationStatus: "unverified" },
+      { id: "orange-hit", name: "Orange Hit", district: "Krishna", mandal: null, village: null, latitude: 16.52, longitude: 80.62, verificationStatus: "verified" },
+      { id: "red-hit", name: "Red Hit", district: "Krishna", mandal: null, village: null, latitude: 16.55, longitude: 80.6, verificationStatus: "verified" },
+    ];
+
+    const autoHazard = getHazardZoneShelters({
+      shelters,
+      hazardData: ORANGE_HAZARD,
+      userLocation: USER,
+    });
+    expect(autoHazard.map((s) => s.id)).toContain("orange-hit");
+    expect(autoHazard.map((s) => s.id)).not.toContain("far-safe");
+
+    const byDistance = getSheltersByDistance({
+      userLocation: USER,
+      shelters,
+      hazardData: RED_ZONE_HAZARD,
+    });
+    expect(byDistance.map((s) => s.id)).not.toContain("red-hit");
+    expect(byDistance[0].id).toBe("orange-hit");
+
+    expect(formatShelterAddress({ district: "Bapatla", mandal: "Repalle", village: null })).toBe("Repalle, Bapatla");
+    expect(formatShelterAddress({ district: null, mandal: null, village: null })).toBe("Address not listed");
   });
 });
