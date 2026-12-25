@@ -1,19 +1,432 @@
 {
   "type": "FeatureCollection",
   "metadata": {
-    "generatedAt": "2026-12-23T17:46:05.418Z",
+    "generatedAt": "2026-12-25T09:49:54.517Z",
     "sources": [
+      {
+        "fileName": "illustrative_prototype_shelters.json",
+        "format": "json",
+        "rawRecords": 17
+      },
       {
         "fileName": "osm_shelters.geojson",
         "format": "geojson",
         "rawRecords": 9
       }
     ],
-    "totalFeatures": 6,
+    "totalFeatures": 23,
     "rejectedCount": 3,
     "verificationPolicy": "verificationStatus is 'verified' only when explicitly marked by source; operationalStatus defaults to 'unknown'"
   },
   "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.4542,
+          17.8913
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_VSKP_01",
+        "name": "Bheemunipatnam MPCS",
+        "district": "Visakhapatnam",
+        "mandal": null,
+        "village": null,
+        "latitude": 17.8913,
+        "longitude": 83.4542,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.21,
+          17.69
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_VSKP_02",
+        "name": "Gajuwaka Cyclone Shelter",
+        "district": "Visakhapatnam",
+        "mandal": null,
+        "village": null,
+        "latitude": 17.69,
+        "longitude": 83.21,
+        "capacity": 1200,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.1291,
+          18.3364
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_SRIK_01",
+        "name": "Kalingapatnam Relief Camp",
+        "district": "Srikakulam",
+        "mandal": null,
+        "village": null,
+        "latitude": 18.3364,
+        "longitude": 84.1291,
+        "capacity": 1000,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.9,
+          18.3
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_SRIK_02",
+        "name": "Srikakulam ZP High School (Relief Camp)",
+        "district": "Srikakulam",
+        "mandal": null,
+        "village": null,
+        "latitude": 18.3,
+        "longitude": 83.9,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.59,
+          18.93
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_SRIK_03",
+        "name": "Sompeta Evacuation Center",
+        "district": "Srikakulam",
+        "mandal": null,
+        "village": null,
+        "latitude": 18.93,
+        "longitude": 84.59,
+        "capacity": 1200,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.33,
+          17.08
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_KKND_01",
+        "name": "Uppada Coastal MPCS",
+        "district": "Kakinada",
+        "mandal": null,
+        "village": null,
+        "latitude": 17.08,
+        "longitude": 82.33,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.25,
+          16.98
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_KKND_02",
+        "name": "Kakinada Municipal Shelter",
+        "district": "Kakinada",
+        "mandal": null,
+        "village": null,
+        "latitude": 16.98,
+        "longitude": 82.25,
+        "capacity": 1200,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.728,
+          16.332
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_KONA_01",
+        "name": "Antarvedi Cyclone Shelter",
+        "district": "Dr. B.R. Ambedkar Konaseema",
+        "mandal": null,
+        "village": null,
+        "latitude": 16.332,
+        "longitude": 81.728,
+        "capacity": 1000,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82,
+          16.57
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_KONA_02",
+        "name": "Amalapuram Relief Hub",
+        "district": "Dr. B.R. Ambedkar Konaseema",
+        "mandal": null,
+        "village": null,
+        "latitude": 16.57,
+        "longitude": 82,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.185,
+          16.175
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_KRIS_01",
+        "name": "Machilipatnam MPCS",
+        "district": "Krishna",
+        "mandal": null,
+        "village": null,
+        "latitude": 16.175,
+        "longitude": 81.185,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.91,
+          15.95
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_KRIS_02",
+        "name": "Nagayalanka Shelter",
+        "district": "Krishna",
+        "mandal": null,
+        "village": null,
+        "latitude": 15.95,
+        "longitude": 80.91,
+        "capacity": 1200,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.525,
+          15.865
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_BAPA_01",
+        "name": "Suryalanka Evacuation Center",
+        "district": "Bapatla",
+        "mandal": null,
+        "village": null,
+        "latitude": 15.865,
+        "longitude": 80.525,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.84,
+          16.02
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_BAPA_02",
+        "name": "Repalle Relief Hub",
+        "district": "Bapatla",
+        "mandal": null,
+        "village": null,
+        "latitude": 16.02,
+        "longitude": 80.84,
+        "capacity": 1000,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.35,
+          15.82
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_PRAK_01",
+        "name": "Chirala MPCS",
+        "district": "Prakasam",
+        "mandal": null,
+        "village": null,
+        "latitude": 15.82,
+        "longitude": 80.35,
+        "capacity": 1200,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.05,
+          15.5
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_PRAK_02",
+        "name": "Ongole Coastal Shelter",
+        "district": "Prakasam",
+        "mandal": null,
+        "village": null,
+        "latitude": 15.5,
+        "longitude": 80.05,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.178,
+          14.502
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_NELL_01",
+        "name": "Mypadu Cyclone Shelter",
+        "district": "Sri Potti Sriramulu Nellore",
+        "mandal": null,
+        "village": null,
+        "latitude": 14.502,
+        "longitude": 80.178,
+        "capacity": 1200,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80,
+          14.91
+        ]
+      },
+      "properties": {
+        "id": "AP_MPCS_NELL_02",
+        "name": "Kavali Relief Camp",
+        "district": "Sri Potti Sriramulu Nellore",
+        "mandal": null,
+        "village": null,
+        "latitude": 14.91,
+        "longitude": 80,
+        "capacity": 1500,
+        "facilities": [],
+        "operationalStatus": "unknown",
+        "dataSource": "Illustrative — not live APSDMA data (NDMA/World Bank/CAG 2013 program figures)",
+        "verificationStatus": "unverified"
+      }
+    },
     {
       "type": "Feature",
       "geometry": {

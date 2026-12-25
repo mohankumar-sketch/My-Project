@@ -2,17 +2,18 @@ import { describe, it, expect, vi } from "vitest";
 import { loadShelters, loadSheltersFromPayload } from "./shelter_loader.js";
 
 describe("shelter_loader", () => {
-  it("loads the bundled ap_shelters.json cleanly with zero invented records", () => {
+  it("loads the bundled ap_shelters.json cleanly with all records unverified", () => {
     const logger = { info: vi.fn(), warn: vi.fn() };
     const result = loadShelters({ logger });
     expect(Array.isArray(result.shelters)).toBe(true);
     expect(result.counts.loaded).toBe(result.counts.valid + result.counts.dropped);
-    expect(result.counts.valid).toBe(6);
+    expect(result.counts.valid).toBe(23);
     expect(result.counts.dropped).toBe(0);
-    expect(result.counts.unverified).toBe(6);
+    expect(result.counts.unverified).toBe(23);
     expect(result.counts.capacityUnknown).toBe(6);
+    expect(result.shelters.every((s) => s.safetyConfirmed === false)).toBe(true);
     expect(logger.info).toHaveBeenCalledTimes(1);
-    expect(logger.info.mock.calls[0][0]).toContain("valid=6");
+    expect(logger.info.mock.calls[0][0]).toContain("valid=23");
   });
 
   it("validates schema, drops invalid/out-of-bounds/duplicate records, and logs counts", () => {

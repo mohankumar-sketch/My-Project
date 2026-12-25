@@ -79,6 +79,7 @@ const DISTRICT_ALIASES = new Map([
   ["vizag", "Visakhapatnam"],
   ["eastgodavari", "East Godavari"],
   ["westgodavari", "West Godavari"],
+  ["konaseema", "Dr. B.R. Ambedkar Konaseema"],
 ]);
 
 const FIELD_ALIASES = Object.freeze({

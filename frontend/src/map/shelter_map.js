@@ -508,7 +508,17 @@ export function createShelterMap(container, options = {}) {
 
     polyline.bindPopup(summaryLines.join("<br/>"));
     polyline.addTo(routeLayer);
-    map.fitBounds(polyline.getBounds(), { padding: [32, 32] });
+    if (typeof polyline.bringToFront === "function") {
+      polyline.bringToFront();
+    }
+    if (typeof map.stop === "function") {
+      map.stop();
+    }
+    map.fitBounds(polyline.getBounds(), {
+      paddingTopLeft: [28, 96],
+      paddingBottomRight: [28, 220],
+      animate: true,
+    });
   }
 
   function fitToContent() {

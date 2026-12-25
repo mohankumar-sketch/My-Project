@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
 import TopBar from "../components/TopBar.jsx";
 import PopupCard from "../components/PopupCard.jsx";
 import AlertsPanel from "../components/AlertsPanel.jsx";
@@ -123,6 +124,7 @@ export default function MapPage({
   const seenAlertKeysRef = useRef(new Set());
   const showAlertsRef = useRef(false);
   const lastNearbyUpdateRef = useRef(0);
+  const routeRequestIdRef = useRef(0);
 
   const [livePosition, setLivePosition] = useState(position);
   const [nearbyPosition, setNearbyPosition] = useState(position);
@@ -164,6 +166,8 @@ export default function MapPage({
   const [highlightedShelterKey, setHighlightedShelterKey] = useState(null);
   const [attributionOpen, setAttributionOpen] = useState(false);
   const [routeInfo, setRouteInfo] = useState(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeNotice, setRouteNotice] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
 
   const searchClient = useMemo(
@@ -613,7 +617,7 @@ export default function MapPage({
         userLocation: effectiveNearbyLocation,
         shelters: shelterBundle.shelters,
         hazardData: hazardState.data,
-        limit: 10,
+        limit: shelterBundle.shelters.length,
       }),
     [effectiveNearbyLocation, shelterBundle.shelters, hazardState.data]
   );
@@ -668,39 +672,71 @@ export default function MapPage({
     mapCtrlRef.current?.focusShelter(shelter);
   }, []);
 
-  const handleSelectShelterFromWindow = useCallback((shelter, explicitKey = null) => {
-    if (!shelter) return;
-    const key = explicitKey ?? getShelterKey(shelter);
-    setSelectedShelter(shelter);
-    setHighlightedShelterKey(key);
-    // Close the full floating window and highlight the chosen shelter on the map.
-    setShowSheltersPanel(false);
-    setShowPopup(true);
-    mapCtrlRef.current?.focusShelter(shelter);
-  }, []);
-
   const handleSelectShelter = useCallback(
     async (shelter) => {
-      if (!shelter || shelter.inRedZone) return;
+      if (!shelter) return;
+      if (shelter.inRedZone) {
+        setRouteLoading(false);
+        setRouteNotice("Selected shelter is inside a RED zone — routing disabled.");
+        return;
+      }
       setShowAlerts(false);
       if (!mapCtrlRef.current) return;
       const origin = livePosition || effectiveNearbyLocation;
       if (!origin) {
+        setRouteLoading(false);
+        setRouteNotice("Location unavailable — allow GPS or pick a district to draw a road route.");
         mapCtrlRef.current.focusShelter(shelter);
         return;
       }
-      const route = await calculateShortestRoute({
-        userLocation: origin,
-        shelter,
-        redZoneFeatures,
-        isOnline,
-        orsApiKey: import.meta.env.VITE_ORS_API_KEY || null,
-      });
-      setRouteInfo(route);
-      mapCtrlRef.current.setRoute(route);
+
+      const requestId = routeRequestIdRef.current + 1;
+      routeRequestIdRef.current = requestId;
+      setRouteLoading(true);
+      setRouteNotice(null);
+
+      try {
+        const route = await calculateShortestRoute({
+          userLocation: origin,
+          shelter,
+          redZoneFeatures,
+          isOnline,
+          orsApiKey: import.meta.env.VITE_ORS_API_KEY || null,
+        });
+        if (routeRequestIdRef.current !== requestId) return;
+        setRouteInfo(route);
+        setRouteLoading(false);
+        mapCtrlRef.current?.setRoute(route);
+      } catch (err) {
+        if (routeRequestIdRef.current !== requestId) return;
+        setRouteLoading(false);
+        setRouteNotice(err instanceof Error ? err.message : "Unable to calculate route.");
+      }
     },
     [livePosition, effectiveNearbyLocation, redZoneFeatures, isOnline]
   );
+
+  const handleSelectShelterFromWindow = useCallback(
+    (shelter, explicitKey = null) => {
+      if (!shelter) return;
+      const key = explicitKey ?? getShelterKey(shelter);
+      setSelectedShelter(shelter);
+      setHighlightedShelterKey(key);
+      // Close the full floating window, highlight the shelter, and calculate the OSRM road route.
+      setShowSheltersPanel(false);
+      setShowPopup(true);
+      void handleSelectShelter(shelter);
+    },
+    [handleSelectShelter]
+  );
+
+  const handleCloseRoute = useCallback(() => {
+    routeRequestIdRef.current += 1;
+    setRouteLoading(false);
+    setRouteNotice(null);
+    setRouteInfo(null);
+    mapCtrlRef.current?.setRoute(null);
+  }, []);
 
   const handleSelectNearestFromMainPanel = useCallback(
     (shelter, explicitKey = null) => {
@@ -708,7 +744,6 @@ export default function MapPage({
       const key = explicitKey ?? getShelterKey(shelter);
       setSelectedShelter(shelter);
       setHighlightedShelterKey(key);
-      mapCtrlRef.current?.focusShelter(shelter);
       void handleSelectShelter(shelter);
     },
     [handleSelectShelter]
@@ -930,11 +965,33 @@ export default function MapPage({
             </div>
           )}
 
-          {routeInfo && (
+          {routeLoading && (
             <div className="alert-box alert-info" role="status">
-              <strong>{routeInfo.label}:</strong> {routeInfo.distanceKm} km
-              {routeInfo.etaMinutes !== null ? ` · ETA ${routeInfo.etaMinutes} min` : ""}
-              {routeInfo.warning ? ` — ${routeInfo.warning}` : ""}
+              <strong>Calculating road route…</strong>
+            </div>
+          )}
+
+          {!routeLoading && routeNotice && (
+            <div className="alert-box alert-warning" role="status">
+              {routeNotice}
+            </div>
+          )}
+
+          {!routeLoading && routeInfo && (
+            <div className="alert-box alert-info ds-route-bar" role="status">
+              <div className="ds-route-bar-text">
+                <strong>{routeInfo.label}:</strong> {routeInfo.distanceKm} km
+                {routeInfo.etaMinutes !== null ? ` · ETA ${routeInfo.etaMinutes} min` : ""}
+                {routeInfo.warning ? ` — ${routeInfo.warning}` : ""}
+              </div>
+              <button
+                type="button"
+                className="ds-route-bar-close"
+                onClick={handleCloseRoute}
+                aria-label="Close route"
+              >
+                <X size={16} strokeWidth={2.2} aria-hidden="true" />
+              </button>
             </div>
           )}
         </div>

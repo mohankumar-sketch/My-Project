@@ -4,7 +4,7 @@
 // falling back to labeled straight-line distance ("approximate, not road route") when offline.
 
 const EARTH_RADIUS_KM = 6371;
-const DEFAULT_ROUTE_TIMEOUT_MS = 8000;
+const DEFAULT_ROUTE_TIMEOUT_MS = 12000;
 const UNUSABLE_STATUSES = new Set([
   "closed",
   "damaged",

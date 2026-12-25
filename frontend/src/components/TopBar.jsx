@@ -94,12 +94,16 @@ export default function TopBar({
           <>
             <button
               type="button"
-              className={`ds-dock-brand-pill ${isHome ? "active" : ""}`}
+              className={`ds-dock-brand-pill ds-dock-brand-pill--logo ${isHome ? "active" : ""}`}
               onClick={onHomeClick}
               aria-label="ALERTX home"
               aria-current={isHome ? "page" : undefined}
             >
-              {brand}
+              <img
+                src="/alertx-logo.png"
+                alt={brand}
+                className="ds-dock-brand-logo"
+              />
             </button>
 
             <span className="ds-dock-divider" aria-hidden="true" />
