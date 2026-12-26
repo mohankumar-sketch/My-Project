@@ -1,4 +1,4 @@
-const CACHE = "app-shell-v1";
+const CACHE = "app-shell-v2";
 const ASSETS = [
   "/",
   "/manifest.json",
@@ -37,6 +37,7 @@ self.addEventListener("fetch", (e) => {
 });
 
 self.addEventListener("push", (e) => {
+  console.info("[sw] push received", { hasData: Boolean(e.data) });
   let data = { title: "ALERTX", body: "New update" };
   if (e.data) {
     try {
@@ -50,6 +51,7 @@ self.addEventListener("push", (e) => {
       body: data.body || "New update",
       icon: "/icon-192.png",
       badge: "/icon-192.png",
+      requireInteraction: false,
     })
   );
 });

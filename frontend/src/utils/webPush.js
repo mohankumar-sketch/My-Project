@@ -126,9 +126,16 @@ export function registerServiceWorker() {
     return;
   }
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // Service worker registration fails cleanly on unsupported origins.
-    });
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then((reg) => {
+        if (typeof reg?.update === "function") {
+          void reg.update().catch(() => {});
+        }
+      })
+      .catch(() => {
+        // Service worker registration fails cleanly on unsupported origins.
+      });
   });
 }
 
