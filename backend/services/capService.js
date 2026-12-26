@@ -462,6 +462,7 @@ export async function fetchCapAlerts({
             category: detail.category ?? item.category,
             event: detail.event ?? item.event,
             severity: detail.severity ?? item.severity,
+            severityColor: detail.severityColor ?? item.severityColor ?? null,
             certainty: detail.certainty ?? item.certainty,
             effective: detail.effective ?? item.effective,
             onset: detail.onset ?? item.onset,

@@ -60,7 +60,18 @@ export function createSupabasePushStore({
       });
       if (!res.ok) {
         const text = await res.text().catch(() => "");
-        throw new Error(`Supabase ${method} failed (HTTP ${res.status}): ${text.slice(0, 200)}`);
+        let pgCode = null;
+        try {
+          pgCode = JSON.parse(text)?.code ?? null;
+        } catch {
+          pgCode = null;
+        }
+        const err = new Error(`Supabase ${method} failed (HTTP ${res.status})`);
+        err.httpStatus = res.status;
+        if (typeof pgCode === "string" && pgCode) {
+          err.code = pgCode;
+        }
+        throw err;
       }
       if (res.status === 204) return null;
       const contentType = String(res.headers?.get?.("content-type") || "");

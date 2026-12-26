@@ -380,6 +380,58 @@ describe("capService", () => {
     assert.equal(parsedHtml.alerts[0].identifier, "AP999");
     assert.equal(isAndhraPradeshAlert(parsedHtml.alerts[0]), true);
   });
+
+  it("preserves severityColor from SACHET JSON when enriching with CAP XML", async () => {
+    const sachetJson = JSON.stringify([
+      {
+        identifier: "AP-COLOR-1",
+        alert_source: "IMD Visakhapatnam",
+        disaster_type: "Heavy Rain",
+        severity: "MEDIUM",
+        severity_color: "orange",
+        severity_level: "Possible",
+        area_description: "Visakhapatnam, Andhra Pradesh",
+        warning_message: "Heavy rain alert over Visakhapatnam",
+        effective_start_time: "2026-12-26T10:00:00+05:30",
+        effective_end_time: "2026-12-27T10:00:00+05:30",
+      },
+    ]);
+    const capXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+        <cap:identifier>AP-COLOR-1</cap:identifier>
+        <cap:info>
+          <cap:language>en-IN</cap:language>
+          <cap:event>Heavy Rain</cap:event>
+          <cap:severity>Moderate</cap:severity>
+          <cap:headline>Heavy rain alert over Visakhapatnam</cap:headline>
+          <cap:area>
+            <cap:areaDesc>Visakhapatnam district</cap:areaDesc>
+            <cap:polygon>17.6,83.1 17.6,83.4 17.9,83.4 17.9,83.1 17.6,83.1</cap:polygon>
+          </cap:area>
+        </cap:info>
+      </cap:alert>`;
+
+    const res = await fetchCapAlerts({
+      districtNames: ["Visakhapatnam"],
+      fetchImpl: async (url) => ({
+        status: 200,
+        ok: true,
+        headers: {
+          get: () =>
+            String(url).includes("FetchXMLFile")
+              ? "application/xml"
+              : "application/json",
+        },
+        text: async () =>
+          String(url).includes("FetchXMLFile") ? capXml : sachetJson,
+      }),
+    });
+
+    assert.equal(res.value.alerts.length, 1);
+    assert.equal(res.value.alerts[0].severity, "Moderate");
+    assert.equal(res.value.alerts[0].severityColor, "orange");
+    assert.equal(res.value.alerts[0].areas[0].polygons.length, 1);
+  });
 });
 
 describe("server telemetry status endpoint", () => {

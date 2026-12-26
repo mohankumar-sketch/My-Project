@@ -433,33 +433,61 @@ export function createPushManagementRouter({
       return res.status(401).json({ error: "Unauthorized." });
     }
 
+    let capRes;
+    try {
+      const censusValue = getCensusEntry()?.value ?? null;
+      const districtNames = getDistrictNames(censusValue);
+      capRes = await fetchAlerts({ districtNames });
+    } catch (err) {
+      console.error("[push:dispatch]", {
+        stage: "fetch_alerts",
+        name: err instanceof Error ? err.name : "Error",
+        httpStatus: Number.isInteger(err?.httpStatus) ? err.httpStatus : null,
+        code: typeof err?.code === "string" ? err.code : null,
+      });
+      return res.status(502).json({
+        ok: false,
+        error: "IMD alert feed fetch failed.",
+      });
+    }
+
+    if (
+      !capRes ||
+      capRes.status === "unavailable" ||
+      capRes.error ||
+      !Array.isArray(capRes?.value?.alerts)
+    ) {
+      console.error("[push:dispatch]", {
+        stage: "fetch_alerts",
+        name: "InvalidFeedResponse",
+        httpStatus: null,
+        code: capRes?.status === "unavailable" ? "UNAVAILABLE" : "INVALID_SHAPE",
+      });
+      return res.status(502).json({
+        ok: false,
+        error: "IMD alert feed fetch failed.",
+      });
+    }
+
     try {
       const censusValue = getCensusEntry()?.value ?? null;
       const censusDistricts = Array.isArray(censusValue?.districts) ? censusValue.districts : [];
-      const districtNames = getDistrictNames(censusValue);
-      const capRes = await fetchAlerts({ districtNames });
-      if (
-        !capRes ||
-        capRes.status === "unavailable" ||
-        capRes.error ||
-        !Array.isArray(capRes?.value?.alerts)
-      ) {
-        return res.status(502).json({
-          ok: false,
-          error: "IMD alert feed fetch failed.",
-        });
-      }
-      const rawAlerts = capRes.value.alerts;
       const summary = await dispatchNewAlertsToWebPush({
-        rawAlerts,
+        rawAlerts: capRes.value.alerts,
         store,
         pushClient,
         vapidConfig,
         censusDistricts,
       });
       return res.status(200).json({ ok: true, ...summary });
-    } catch {
-      return res.status(502).json({
+    } catch (err) {
+      console.error("[push:dispatch]", {
+        stage: "dispatch_alerts",
+        name: err instanceof Error ? err.name : "Error",
+        httpStatus: Number.isInteger(err?.httpStatus) ? err.httpStatus : null,
+        code: typeof err?.code === "string" ? err.code : null,
+      });
+      return res.status(500).json({
         ok: false,
         error: "Alert dispatch failed.",
       });

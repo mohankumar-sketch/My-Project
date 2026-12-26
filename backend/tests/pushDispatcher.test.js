@@ -500,8 +500,8 @@ describe("/api/push management routes (ownership secret + rate limits)", () => {
     }
   });
 
-  it("protects POST /api/push/dispatch with CRON_SECRET and returns 502 on failed IMD fetch", async () => {
-    const srv = await startServer(
+  it("protects POST /api/push/dispatch with CRON_SECRET and separates 502 feed errors from 500 dispatch errors", async () => {
+    const feedFailSrv = await startServer(
       createPushManagementRouter({
         store: makeInMemoryStore(),
         pushClient: { setVapidDetails: () => {}, sendNotification: async () => {} },
@@ -513,16 +513,47 @@ describe("/api/push management routes (ownership secret + rate limits)", () => {
       })
     );
     try {
-      const noAuth = await fetch(`${srv.baseUrl}/api/push/dispatch`, { method: "POST" });
+      const noAuth = await fetch(`${feedFailSrv.baseUrl}/api/push/dispatch`, { method: "POST" });
       assert.equal(noAuth.status, 401);
 
-      const badFeed = await fetch(`${srv.baseUrl}/api/push/dispatch`, {
+      const badFeed = await fetch(`${feedFailSrv.baseUrl}/api/push/dispatch`, {
         method: "POST",
         headers: { Authorization: "Bearer secret-xyz" },
       });
       assert.equal(badFeed.status, 502);
     } finally {
-      await srv.close();
+      await feedFailSrv.close();
+    }
+
+    const dbFailStore = makeInMemoryStore();
+    dbFailStore.deleteExpiredDeliveries = async () => {
+      const err = new Error("Supabase DELETE failed (HTTP 404)");
+      err.httpStatus = 404;
+      err.code = "PGRST205";
+      throw err;
+    };
+    const dbFailSrv = await startServer(
+      createPushManagementRouter({
+        store: dbFailStore,
+        pushClient: { setVapidDetails: () => {}, sendNotification: async () => {} },
+        fetchAlerts: async () => ({ value: { alerts: [] } }),
+        getCensusEntry: () => ({ value: { districts: TEST_DISTRICTS } }),
+        getVapidConfig: () => VALID_VAPID,
+        getCronSecret: () => "secret-xyz",
+        enableRateLimit: false,
+      })
+    );
+    try {
+      const dbErr = await fetch(`${dbFailSrv.baseUrl}/api/push/dispatch`, {
+        method: "POST",
+        headers: { Authorization: "Bearer secret-xyz" },
+      });
+      assert.equal(dbErr.status, 500);
+      const body = await dbErr.json();
+      assert.equal(body.ok, false);
+      assert.equal(body.error, "Alert dispatch failed.");
+    } finally {
+      await dbFailSrv.close();
     }
   });
 });
