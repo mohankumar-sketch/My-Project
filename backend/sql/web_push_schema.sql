@@ -52,3 +52,13 @@ create index if not exists idx_push_user_deliveries_expires_at
 alter table public.push_subscriptions enable row level security;
 alter table public.dispatched_alerts enable row level security;
 alter table public.push_user_deliveries enable row level security;
+
+-- Ensure anon and authenticated have zero table access, and grant CRUD strictly to service_role.
+revoke all on table public.push_subscriptions from anon, authenticated;
+revoke all on table public.dispatched_alerts from anon, authenticated;
+revoke all on table public.push_user_deliveries from anon, authenticated;
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.push_subscriptions to service_role;
+grant select, insert, update, delete on table public.dispatched_alerts to service_role;
+grant select, insert, update, delete on table public.push_user_deliveries to service_role;
