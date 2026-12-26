@@ -253,6 +253,43 @@ describe("createSupabasePushStore", () => {
     assert.equal(bodies[1].lat, 15.84);
     assert.equal(bodies[1].lng, 80.51);
   });
+
+  it("sends sb_secret_ keys in apikey header ONLY (no Bearer JWT), and strips trailing /rest/v1/", async () => {
+    const calls = [];
+    const mockFetch = async (url, init = {}) => {
+      calls.push({ url, headers: init.headers });
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/json" },
+        json: async () => [],
+      };
+    };
+
+    const sbStore = createSupabasePushStore({
+      supabaseUrl: "https://demo.supabase.co/rest/v1/",
+      serviceRoleKey: "sb_secret_test_placeholder_not_real",
+      fetchImpl: mockFetch,
+    });
+    await sbStore.listSubscriptions();
+    assert.equal(
+      calls[0].url,
+      "https://demo.supabase.co/rest/v1/push_subscriptions?select=endpoint,p256dh,auth,district,lat,lng,location_updated_at"
+    );
+    assert.equal(calls[0].headers.apikey, "sb_secret_test_placeholder_not_real");
+    assert.equal(calls[0].headers.Authorization, undefined);
+
+    // Legacy JWT key still sends Authorization: Bearer
+    const fakeJwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig";
+    const legacyStore = createSupabasePushStore({
+      supabaseUrl: "https://demo.supabase.co",
+      serviceRoleKey: fakeJwt,
+      fetchImpl: mockFetch,
+    });
+    await legacyStore.listSubscriptions();
+    assert.equal(calls[1].headers.apikey, fakeJwt);
+    assert.equal(calls[1].headers.Authorization, `Bearer ${fakeJwt}`);
+  });
 });
 
 describe("dispatchNewAlertsToWebPush (per-user, Orange/Red only, escalation, expiry)", () => {

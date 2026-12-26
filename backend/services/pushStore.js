@@ -7,7 +7,15 @@ import { roundCoord2 } from "./geoAlertMatcher.js";
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 function normalizeBaseUrl(raw) {
-  return String(raw || "").trim().replace(/\/+$/, "");
+  return String(raw || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/i, "")
+    .replace(/\/+$/, "");
+}
+
+function isLegacyJwtKey(key) {
+  return typeof key === "string" && key.startsWith("eyJ") && key.split(".").length === 3;
 }
 
 function encodeInFilter(values) {
@@ -41,9 +49,13 @@ export function createSupabasePushStore({
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const headers = {
       apikey: apiKey,
-      Authorization: `Bearer ${apiKey}`,
       Accept: "application/json",
     };
+    // New Supabase sb_secret_* keys are NOT JWTs and must ONLY be sent in the apikey header.
+    // Legacy service_role JWT keys (eyJ...) still require Authorization: Bearer.
+    if (isLegacyJwtKey(apiKey)) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
