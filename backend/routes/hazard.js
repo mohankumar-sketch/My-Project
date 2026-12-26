@@ -21,7 +21,7 @@ export function createHazardRouter({
   router.get("/ap-boundary", async (_req, res) => {
     const now = Date.now();
     if (boundaryCache.feature && now < boundaryCache.expiresAt) {
-      res.set("Cache-Control", "public, max-age=86400");
+      res.set("Cache-Control", "public, max-age=86400, s-maxage=604800, stale-while-revalidate=604800");
       return res.json({
         status: "ok",
         fetchedAt: boundaryCache.fetchedAt,
@@ -62,7 +62,7 @@ export function createHazardRouter({
         fetchedAt,
         expiresAt: now + AP_BOUNDARY_CACHE_TTL_MS,
       };
-      res.set("Cache-Control", "public, max-age=86400");
+      res.set("Cache-Control", "public, max-age=86400, s-maxage=604800, stale-while-revalidate=604800");
       return res.json({
         status: "ok",
         fetchedAt,

@@ -18,5 +18,22 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react": ["react", "react-dom"],
+          "vendor-leaflet": ["leaflet", "leaflet.markercluster"],
+          "vendor-turf": [
+            "@turf/bbox",
+            "@turf/boolean-intersects",
+            "@turf/buffer",
+            "@turf/convex",
+            "@turf/difference",
+            "@turf/helpers",
+            "@turf/intersect",
+          ],
+        },
+      },
+    },
   },
 });

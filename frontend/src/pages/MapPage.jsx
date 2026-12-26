@@ -837,24 +837,26 @@ export default function MapPage({
     };
   }, [loadZones, loadAlerts, isOnline]);
 
-  // Fetch live Andhra Pradesh state border GeoJSON and cache locally.
+  // Cache-first load for Andhra Pradesh state border so repeat opens render instantly
+  // without waiting on Nominatim / a 712 KB download.
   useEffect(() => {
     let active = true;
+    loadCachedApBoundary()
+      .then((cached) => {
+        if (active && cached?.feature) {
+          setApBoundary((prev) => prev || cached.feature);
+        }
+      })
+      .catch(() => { });
+
     fetchApBoundary()
       .then((res) => {
         if (!active || !res?.feature) return;
         setApBoundary(res.feature);
         cacheApBoundary(res.feature, res.fetchedAt).catch(() => { });
       })
-      .catch(() => {
-        loadCachedApBoundary()
-          .then((cached) => {
-            if (active && cached?.feature) {
-              setApBoundary(cached.feature);
-            }
-          })
-          .catch(() => { });
-      });
+      .catch(() => { });
+
     return () => {
       active = false;
     };
@@ -1217,11 +1219,23 @@ export default function MapPage({
     mapCtrlRef.current?.focusShelter(shelter);
   }, []);
 
+  // Keep state border, hazard clipping, and shelter markers in separate effects so
+  // GPS ticks or shelter taps never re-run heavy Turf.js clipping or redraw the 712 KB border.
   useEffect(() => {
     const ctrl = mapCtrlRef.current;
     if (!ctrl) return;
     ctrl.setStateBoundary(apBoundary);
+  }, [apBoundary]);
+
+  useEffect(() => {
+    const ctrl = mapCtrlRef.current;
+    if (!ctrl) return;
     ctrl.setHazardZones(hazardState.data, { boundaryFeature: apBoundary });
+  }, [hazardState.data, apBoundary]);
+
+  useEffect(() => {
+    const ctrl = mapCtrlRef.current;
+    if (!ctrl) return;
     ctrl.setUserRadiusCircle(effectiveNearbyLocation, {
       visible: Boolean(effectiveNearbyLocation),
       radiusKm: MAP_SHELTER_RADIUS_KM,
@@ -1231,8 +1245,6 @@ export default function MapPage({
       highlightedKey: highlightedShelterKey,
     });
   }, [
-    apBoundary,
-    hazardState.data,
     effectiveNearbyLocation,
     visibleMapShelters,
     highlightedShelterKey,

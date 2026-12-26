@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import WelcomePage from "./pages/WelcomePage.jsx";
-import MapPage from "./pages/MapPage.jsx";
 import { requestUserLocation } from "./services/locationService.js";
+
+const loadMapPage = () => import("./pages/MapPage.jsx");
+const MapPage = lazy(loadMapPage);
 
 export default function App() {
   const [screen, setScreen] = useState("welcome"); // "welcome" | "map"
@@ -16,6 +18,14 @@ export default function App() {
   useEffect(() => {
     screenRef.current = screen;
   }, [screen]);
+
+  // Preload the MapPage chunk while the user is on Welcome so tapping Get started is instant.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadMapPage().catch(() => {});
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Android hardware back button handling
   useEffect(() => {
@@ -73,16 +83,24 @@ export default function App() {
           loading={locating}
         />
       ) : (
-        <MapPage
-          position={position}
-          manualLocation={null}
-          locationNotice={locationNotice}
-          onHomeClick={() => setScreen("welcome")}
-          onChangeLocation={requestAndUpdateLocation}
-          registerBackHandler={(fn) => {
-            backInterceptorRef.current = fn;
-          }}
-        />
+        <Suspense
+          fallback={
+            <main className="ds-map-loading" aria-busy="true">
+              Loading map…
+            </main>
+          }
+        >
+          <MapPage
+            position={position}
+            manualLocation={null}
+            locationNotice={locationNotice}
+            onHomeClick={() => setScreen("welcome")}
+            onChangeLocation={requestAndUpdateLocation}
+            registerBackHandler={(fn) => {
+              backInterceptorRef.current = fn;
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );
