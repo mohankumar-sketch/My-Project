@@ -27,7 +27,8 @@
     "express-rate-limit": "^8.7.6",
     "fast-xml-parser": "^5.12.1",
     "firebase-admin": "^14.7.0",
-    "jsonwebtoken": "^9.0.3"
+    "jsonwebtoken": "^9.0.3",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",

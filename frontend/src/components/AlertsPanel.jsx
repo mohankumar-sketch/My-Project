@@ -1,4 +1,9 @@
-import { X, AlertTriangle, Radio } from "lucide-react";
+import { useState } from "react";
+import { X, AlertTriangle, Radio, Bell, Send } from "lucide-react";
+import {
+  enableNotifications,
+  sendTestNotification,
+} from "../utils/webPush.js";
 
 function formatTime(value) {
   if (!value) return "Time unavailable";
@@ -37,8 +42,47 @@ export default function AlertsPanel({
   status = "unavailable",
   loading = false,
   lastFetchedAt = null,
+  userDistrict = null,
   onClose,
 }) {
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState(null);
+  const [pushIsError, setPushIsError] = useState(false);
+
+  async function handleEnableNotifications() {
+    setPushBusy(true);
+    setPushMessage(null);
+    setPushIsError(false);
+    try {
+      await enableNotifications({ district: userDistrict });
+      setPushMessage(
+        userDistrict
+          ? `Notifications enabled for ${userDistrict}.`
+          : "Notifications enabled for all Andhra Pradesh alerts."
+      );
+    } catch (err) {
+      setPushIsError(true);
+      setPushMessage(err instanceof Error ? err.message : "Could not enable notifications.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleSendTest() {
+    setPushBusy(true);
+    setPushMessage(null);
+    setPushIsError(false);
+    try {
+      await sendTestNotification();
+      setPushMessage("Test notification sent.");
+    } catch (err) {
+      setPushIsError(true);
+      setPushMessage(err instanceof Error ? err.message : "Could not send test notification.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
   return (
     <aside className="ds-alerts-sheet" aria-label="IMD and hazard alerts">
       <div className="ds-alerts-head">
@@ -60,6 +104,35 @@ export default function AlertsPanel({
           </button>
         )}
       </div>
+
+      <div className="ds-push-controls">
+        <button
+          type="button"
+          className="ds-push-btn ds-push-btn--primary"
+          disabled={pushBusy}
+          onClick={handleEnableNotifications}
+        >
+          <Bell size={14} strokeWidth={2} aria-hidden="true" />
+          <span>Enable notifications</span>
+        </button>
+        <button
+          type="button"
+          className="ds-push-btn"
+          disabled={pushBusy}
+          onClick={handleSendTest}
+        >
+          <Send size={14} strokeWidth={2} aria-hidden="true" />
+          <span>Send test notification</span>
+        </button>
+      </div>
+      {pushMessage && (
+        <p
+          className={`ds-push-status ${pushIsError ? "ds-push-status--error" : ""}`}
+          role="status"
+        >
+          {pushMessage}
+        </p>
+      )}
 
       {loading ? (
         <div className="ds-alerts-list" aria-busy="true" aria-label="Loading alerts">

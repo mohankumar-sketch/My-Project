@@ -29,6 +29,7 @@ import { createAuthRouter } from "./routes/auth.js";
 import { createSheltersRouter } from "./routes/shelters.js";
 import { createAlertsRouter } from "./routes/alerts.js";
 import { createAssistantRouter } from "./routes/assistant.js";
+import { createPushRouter, createPushManagementRouter } from "./routes/push.js";
 
 function isSourceDue(source, entry, nowMs = Date.now()) {
   if (!entry?.lastAttemptAt) return true;
@@ -40,6 +41,8 @@ function isSourceDue(source, entry, nowMs = Date.now()) {
 
 export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
   const app = express();
+  // Trust Vercel's single edge proxy hop so rate limiters key on each real client IP.
+  app.set("trust proxy", 1);
   const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
   let censusInitPromise = null;
   let refreshInFlight = null;
@@ -122,6 +125,8 @@ export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
   app.use("/api/shelters", createSheltersRouter());
   app.use("/api/alerts", createAlertsRouter());
   app.use("/api/assistant", createAssistantRouter());
+  app.use("/api/send", createPushRouter());
+  app.use("/api/push", createPushManagementRouter());
 
   return app;
 }

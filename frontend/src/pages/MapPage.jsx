@@ -1815,6 +1815,7 @@ export default function MapPage({
             status={alertsState.status}
             loading={alertsState.loading}
             lastFetchedAt={alertsState.lastFetchedAt}
+            userDistrict={nearestPoint?.district || manualLocation?.district || null}
             onClose={() => setShowAlerts(false)}
           />
         )}
