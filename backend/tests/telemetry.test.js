@@ -273,6 +273,46 @@ describe("weatherService", () => {
     assert.equal(result.locations[0].current.windGusts10m, 38.1);
     assert.equal(result.locations[0].current.pressureMsl, 1011.2);
   });
+
+  it("requests up to 100 points per batch and fetches multiple batches concurrently", async () => {
+    const points = Array.from({ length: 120 }, (_, i) => ({
+      latitude: Number((14 + i * 0.01).toFixed(4)),
+      longitude: 80.5,
+      district: "Fixture",
+    }));
+    const batchSizes = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const result = await fetchCoastalWeather({
+      points,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        const lats = parsed.searchParams.get("latitude").split(",");
+        batchSizes.push(lats.length);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 20));
+        inFlight -= 1;
+        return {
+          ok: true,
+          json: async () =>
+            lats.map((lat) => ({
+              latitude: Number(lat),
+              longitude: 80.5,
+              elevation: 5,
+              current: { wind_speed_10m: 10, wind_gusts_10m: 15, precipitation: 0, pressure_msl: 1012 },
+            })),
+        };
+      },
+    });
+
+    assert.deepEqual(batchSizes, [100, 20]);
+    assert.equal(maxInFlight, 2);
+    assert.equal(result.pointCount, 120);
+    assert.equal(result.locations[0].latitude, points[0].latitude);
+    assert.equal(result.locations[119].latitude, points[119].latitude);
+  });
 });
 
 describe("capService", () => {

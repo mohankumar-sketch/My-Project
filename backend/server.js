@@ -32,12 +32,19 @@ import { createAlertsRouter } from "./routes/alerts.js";
 import { createAssistantRouter } from "./routes/assistant.js";
 import { createPushRouter, createPushManagementRouter } from "./routes/push.js";
 
+const FAILED_RETRY_COOLDOWN_MS = 15_000;
+
 function isSourceDue(source, entry, nowMs = Date.now()) {
   if (!entry?.lastAttemptAt) return true;
   if (!source.refreshIntervalMs) return false;
   const lastMs = Date.parse(entry.lastAttemptAt);
   if (Number.isNaN(lastMs)) return true;
-  return nowMs - lastMs >= source.refreshIntervalMs;
+  // Retry quickly after a cold-start failure/abort instead of staying unavailable for 10-15 min.
+  const intervalMs =
+    entry.status === "failed" || !entry.value
+      ? Math.min(source.refreshIntervalMs, FAILED_RETRY_COOLDOWN_MS)
+      : source.refreshIntervalMs;
+  return nowMs - lastMs >= intervalMs;
 }
 
 export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {

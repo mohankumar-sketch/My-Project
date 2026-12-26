@@ -1,4 +1,4 @@
-const CACHE = "app-shell-v2";
+const CACHE = "app-shell-v3";
 const ASSETS = [
   "/",
   "/manifest.json",
@@ -26,12 +26,21 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
+  // Let cross-origin requests (e.g. OSM map tiles, Open-Meteo, Nominatim, OSRM)
+  // bypass the SW so they obey their proper CSP directive (img-src vs connect-src).
+  if (url.origin !== self.location.origin) return;
   // Never replace live API calls with the cached app shell HTML.
   if (url.pathname.startsWith("/api/")) return;
 
   e.respondWith(
     fetch(e.request).catch(() =>
-      caches.match(e.request).then((r) => r || caches.match("/"))
+      caches.match(e.request).then(
+        (r) =>
+          r ||
+          (e.request.mode === "navigate"
+            ? caches.match("/")
+            : Response.error())
+      )
     )
   );
 });

@@ -5,7 +5,7 @@ import { sourceRegistry } from "../config/source-registry.js";
 import { deriveCoastalGridPoints } from "./censusService.js";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
-const DEFAULT_BATCH_SIZE = 50;
+const DEFAULT_BATCH_SIZE = 100;
 const WEATHER_VARIABLES = Object.freeze([
   "wind_speed_10m",
   "wind_gusts_10m",
@@ -136,23 +136,22 @@ export async function fetchCoastalWeather({
   }
 
   const batches = chunkArray(gridPoints, batchSize);
-  const locations = [];
+  const batchResults = await Promise.all(
+    batches.map(async (batch) => {
+      const url = buildOpenMeteoUrl(batch, baseUrl);
+      const payload = await fetchJsonWithTimeout(url, { fetchImpl, timeoutMs });
+      const records = Array.isArray(payload) ? payload : [payload];
 
-  for (const batch of batches) {
-    const url = buildOpenMeteoUrl(batch, baseUrl);
-    const payload = await fetchJsonWithTimeout(url, { fetchImpl, timeoutMs });
-    const records = Array.isArray(payload) ? payload : [payload];
+      if (records.length !== batch.length) {
+        throw new Error(
+          `Open-Meteo returned ${records.length} records for ${batch.length} requested points`
+        );
+      }
 
-    if (records.length !== batch.length) {
-      throw new Error(
-        `Open-Meteo returned ${records.length} records for ${batch.length} requested points`
-      );
-    }
-
-    for (let i = 0; i < batch.length; i += 1) {
-      locations.push(normalizeLocationPayload(records[i], batch[i]));
-    }
-  }
+      return batch.map((point, i) => normalizeLocationPayload(records[i], point));
+    })
+  );
+  const locations = batchResults.flat();
 
   return {
     source: sourceRegistry.openMeteo.id,
