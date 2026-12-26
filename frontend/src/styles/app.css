@@ -886,6 +886,31 @@ body,
   color: #b91c1c;
 }
 
+.ds-push-note {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.3;
+}
+
+.ds-sos-notice {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(254, 226, 226, 0.72);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  color: #991b1b;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ds-sos-call-link {
+  color: #b91c1c;
+  font-weight: 800;
+  text-decoration: underline;
+}
+
 .ds-alerts-title {
   margin: 0;
   font-size: 15px;

@@ -38,6 +38,7 @@ import {
 } from "../services/geocodeService.js";
 import { findNearestTownPopulation } from "../utils/townPopulation.js";
 import { createNotificationDispatcher } from "../utils/notifications.js";
+import { syncPushLocationIfNeeded } from "../utils/webPush.js";
 import {
   cacheSheltersSnapshot,
   loadCachedShelters,
@@ -1534,6 +1535,16 @@ export default function MapPage({
     () => getNearestHazardPoint(hazardState.data, livePosition, manualLocation),
     [hazardState.data, livePosition, manualLocation]
   );
+
+  // Sync rounded push location on app open only when moved > 1 km or > 24 h since last save.
+  useEffect(() => {
+    if (!livePosition || !isOnline) return;
+    void syncPushLocationIfNeeded({
+      lat: livePosition.latitude,
+      lng: livePosition.longitude,
+      district: nearestPoint?.district || null,
+    });
+  }, [livePosition, isOnline, nearestPoint?.district]);
 
   const zoneStatus =
     hazardState.data?.status === "ok" && nearestPoint?.zone

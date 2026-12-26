@@ -50,9 +50,14 @@ export function normalizeAlertForDelivery(rawAlert) {
   const normalized = {
     source,
     timestamp,
+    expires: isCap ? rawAlert?.expires ?? null : rawAlert?.expires ?? null,
     title,
     description: isCap ? rawAlert?.description ?? null : null,
     severity: rawAlert?.severity ?? null,
+    severityColor:
+      typeof rawAlert?.severityColor === "string" && rawAlert.severityColor.trim()
+        ? rawAlert.severityColor.trim().toLowerCase()
+        : null,
     urgency: isCap ? rawAlert?.urgency ?? null : null,
     certainty: isCap ? rawAlert?.certainty ?? null : null,
     recommendedAction: isCap

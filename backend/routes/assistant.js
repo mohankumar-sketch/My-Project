@@ -173,11 +173,8 @@ export function createAssistantRouter({
         return res.end();
       }
       return res.json(result);
-    } catch (err) {
-      const errMsg =
-        err instanceof Error
-          ? err.message
-          : "AlertX AI encountered an unexpected error.";
+    } catch {
+      const errMsg = "AlertX AI encountered an unexpected error.";
       if (wantsStream) {
         writeLine({ type: "error", error: errMsg });
         return res.end();

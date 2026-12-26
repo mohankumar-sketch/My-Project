@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { X, AlertTriangle, Radio, Bell, Send } from "lucide-react";
+import { X, AlertTriangle, Radio, Bell, BellOff, Send } from "lucide-react";
 import {
+  disableNotifications,
   enableNotifications,
+  getSavedSubscription,
   sendTestNotification,
 } from "../utils/webPush.js";
 
@@ -46,6 +48,7 @@ export default function AlertsPanel({
   onClose,
 }) {
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(() => Boolean(getSavedSubscription()));
   const [pushMessage, setPushMessage] = useState(null);
   const [pushIsError, setPushIsError] = useState(false);
 
@@ -54,15 +57,34 @@ export default function AlertsPanel({
     setPushMessage(null);
     setPushIsError(false);
     try {
-      await enableNotifications({ district: userDistrict });
+      const result = await enableNotifications({ district: userDistrict });
+      setPushEnabled(true);
       setPushMessage(
-        userDistrict
-          ? `Notifications enabled for ${userDistrict}.`
-          : "Notifications enabled for all Andhra Pradesh alerts."
+        result?.coords
+          ? "Notifications enabled for your current area (Orange & Red alerts)."
+          : userDistrict
+            ? `Notifications enabled for ${userDistrict} (location permission not granted).`
+            : "Notifications enabled for all Andhra Pradesh Orange & Red alerts."
       );
     } catch (err) {
       setPushIsError(true);
       setPushMessage(err instanceof Error ? err.message : "Could not enable notifications.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleDisableNotifications() {
+    setPushBusy(true);
+    setPushMessage(null);
+    setPushIsError(false);
+    try {
+      await disableNotifications();
+      setPushEnabled(false);
+      setPushMessage("Notifications turned off and saved location deleted.");
+    } catch (err) {
+      setPushIsError(true);
+      setPushMessage(err instanceof Error ? err.message : "Could not turn off notifications.");
     } finally {
       setPushBusy(false);
     }
@@ -106,15 +128,27 @@ export default function AlertsPanel({
       </div>
 
       <div className="ds-push-controls">
-        <button
-          type="button"
-          className="ds-push-btn ds-push-btn--primary"
-          disabled={pushBusy}
-          onClick={handleEnableNotifications}
-        >
-          <Bell size={14} strokeWidth={2} aria-hidden="true" />
-          <span>Enable notifications</span>
-        </button>
+        {!pushEnabled ? (
+          <button
+            type="button"
+            className="ds-push-btn ds-push-btn--primary"
+            disabled={pushBusy}
+            onClick={handleEnableNotifications}
+          >
+            <Bell size={14} strokeWidth={2} aria-hidden="true" />
+            <span>Enable notifications</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ds-push-btn"
+            disabled={pushBusy}
+            onClick={handleDisableNotifications}
+          >
+            <BellOff size={14} strokeWidth={2} aria-hidden="true" />
+            <span>Turn off notifications</span>
+          </button>
+        )}
         <button
           type="button"
           className="ds-push-btn"
@@ -125,6 +159,16 @@ export default function AlertsPanel({
           <span>Send test notification</span>
         </button>
       </div>
+      <p className="ds-push-note">
+        Alerts use your location from the last time you opened the app.
+      </p>
+      <p className="ds-sos-notice" role="note">
+        Emergency? In-app SOS is not connected to police or 112 —{" "}
+        <a href="tel:112" className="ds-sos-call-link">
+          call 112
+        </a>{" "}
+        directly.
+      </p>
       {pushMessage && (
         <p
           className={`ds-push-status ${pushIsError ? "ds-push-status--error" : ""}`}

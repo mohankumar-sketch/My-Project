@@ -1,12 +1,58 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import {
+  classifyAlertTier,
+  matchAlertToSubscriber,
+  roundCoord2,
+} from "../services/geoAlertMatcher.js";
 import { createSupabasePushStore } from "../services/pushStore.js";
 import { dispatchNewAlertsToWebPush } from "../services/webPushDispatcher.js";
-import { createPushManagementRouter } from "../routes/push.js";
+import {
+  createPushManagementRouter,
+  hashSubscriptionSecret,
+} from "../routes/push.js";
+
+const NOW_MS = Date.parse("2026-12-26T12:00:00.000Z");
+const FUTURE_EXPIRES = "2026-12-27T12:00:00.000Z";
+const PAST_EXPIRES = "2026-12-26T10:00:00.000Z";
+
+const TEST_DISTRICTS = [
+  {
+    name: "Visakhapatnam",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [83.1, 17.6],
+          [83.4, 17.6],
+          [83.4, 17.9],
+          [83.1, 17.9],
+          [83.1, 17.6],
+        ],
+      ],
+    },
+  },
+  {
+    name: "Bapatla",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [80.3, 15.7],
+          [80.8, 15.7],
+          [80.8, 16.1],
+          [80.3, 16.1],
+          [80.3, 15.7],
+        ],
+      ],
+    },
+  },
+];
 
 function startServer(router) {
   const app = express();
+  app.set("trust proxy", 1);
   app.use(express.json());
   app.use("/api/push", router);
   return new Promise((resolve) => {
@@ -20,23 +66,61 @@ function startServer(router) {
   });
 }
 
-function makeInMemoryStore({ configured = true, subs = [], sent = [] } = {}) {
-  const subscriptions = new Map(subs.map((s) => [s.endpoint, s]));
-  const dispatched = new Set(sent);
+function makeInMemoryStore({ configured = true, subs = [], deliveries = [] } = {}) {
+  const subscriptions = new Map(subs.map((s) => [s.endpoint, { ...s }]));
+  const deliveryMap = new Map(
+    deliveries.map((d) => [`${d.endpoint}::${d.alertId}`, { ...d }])
+  );
   return {
     subscriptions,
-    dispatched,
+    deliveryMap,
     isConfigured: () => configured,
+    getSubscriptionByEndpoint: async (endpoint) => subscriptions.get(endpoint) ?? null,
     upsertSubscription: async (sub) => {
-      subscriptions.set(sub.endpoint, sub);
+      const existing = subscriptions.get(sub.endpoint);
+      subscriptions.set(sub.endpoint, {
+        ...sub,
+        secretHash: sub.secretHash ?? existing?.secretHash ?? null,
+      });
+    },
+    updateSubscriptionLocation: async ({ endpoint, lat, lng, district, locationUpdatedAt }) => {
+      const existing = subscriptions.get(endpoint);
+      if (!existing) return;
+      subscriptions.set(endpoint, {
+        ...existing,
+        lat: roundCoord2(lat),
+        lng: roundCoord2(lng),
+        district: district ?? existing.district ?? null,
+        locationUpdatedAt,
+      });
     },
     deleteSubscription: async (endpoint) => {
       subscriptions.delete(endpoint);
+      for (const [key, val] of deliveryMap.entries()) {
+        if (val.endpoint === endpoint) deliveryMap.delete(key);
+      }
     },
     listSubscriptions: async () => [...subscriptions.values()],
-    getDispatchedKeys: async (keys) => new Set(keys.filter((k) => dispatched.has(k))),
-    markAlertsDispatched: async (alerts) => {
-      for (const a of alerts) dispatched.add(a.dedupeKey);
+    listDeliveriesForAlerts: async (alertIds) => {
+      const out = new Map();
+      const idSet = new Set(alertIds);
+      for (const [key, val] of deliveryMap.entries()) {
+        if (idSet.has(val.alertId)) out.set(key, val.tier);
+      }
+      return out;
+    },
+    recordUserDeliveries: async (records) => {
+      for (const r of records) {
+        deliveryMap.set(`${r.endpoint}::${r.alertId}`, { ...r });
+      }
+    },
+    deleteExpiredDeliveries: async (nowIso) => {
+      const cutoff = Date.parse(nowIso);
+      for (const [key, val] of deliveryMap.entries()) {
+        if (Date.parse(val.expiresAt) < cutoff) {
+          deliveryMap.delete(key);
+        }
+      }
     },
   };
 }
@@ -47,284 +131,384 @@ const VALID_VAPID = {
   subject: "mailto:test@example.com",
 };
 
-describe("createSupabasePushStore", () => {
-  it("reports unconfigured when URL or service role key is missing", async () => {
-    const store = createSupabasePushStore({ supabaseUrl: "", serviceRoleKey: "" });
-    assert.equal(store.isConfigured(), false);
-    await assert.rejects(
-      () => store.listSubscriptions(),
-      /not configured/i
-    );
+describe("geoAlertMatcher", () => {
+  it("rounds coordinates to 2 decimals and uses ONLY verified IMD/SACHET colour codes", () => {
+    assert.equal(roundCoord2(17.6868), 17.69);
+    assert.equal(roundCoord2(83.2185), 83.22);
+    assert.equal(roundCoord2(-0.001), 0);
+    assert.equal(roundCoord2(null), null);
+
+    // Verified real SACHET/IMD fields with authoritative severityColor
+    assert.equal(classifyAlertTier({ severityColor: "red" }), "RED");
+    assert.equal(classifyAlertTier({ severityColor: "orange" }), "ORANGE");
+    assert.equal(classifyAlertTier({ severityColor: "yellow" }), null);
+    assert.equal(classifyAlertTier({ severityColor: "green" }), null);
+    // severityColor wins over ambiguous CAP XML text ("Moderate" with orange vs yellow)
+    assert.equal(classifyAlertTier({ severity: "Moderate", severityColor: "orange" }), "ORANGE");
+    assert.equal(classifyAlertTier({ severity: "Moderate", severityColor: "yellow" }), null);
+
+    // Verified fallback when severityColor is absent (SACHET JSON & raw CAP XML):
+    // - WARNING / HIGH / Extreme -> RED
+    // - ALERT / MEDIUM / Severe -> ORANGE (IMD Chandigarh uses Severe for orange ALERT)
+    assert.equal(classifyAlertTier({ severity: "WARNING" }), "RED");
+    assert.equal(classifyAlertTier({ severity: "HIGH" }), "RED");
+    assert.equal(classifyAlertTier({ severity: "Extreme" }), "RED");
+    assert.equal(classifyAlertTier({ severity: "ALERT" }), "ORANGE");
+    assert.equal(classifyAlertTier({ severity: "MEDIUM" }), "ORANGE");
+    assert.equal(classifyAlertTier({ severity: "Severe" }), "ORANGE");
+    assert.equal(classifyAlertTier({ severity: "WATCH" }), null);
+    assert.equal(classifyAlertTier({ severity: "LOW" }), null);
+    // "Moderate" without severityColor is ambiguous (orange MEDIUM or yellow WATCH) -> null
+    assert.equal(classifyAlertTier({ severity: "Moderate" }), null);
+    assert.equal(classifyAlertTier({ severity: "Minor" }), null);
+    assert.equal(classifyAlertTier({ currentZone: "RED" }), "RED");
+    assert.equal(classifyAlertTier({ currentZone: "ORANGE" }), "ORANGE");
   });
 
-  it("calls PostgREST endpoints properly for upsert, list, dedupe, and delete", async () => {
-    const requests = [];
-    const mockFetch = async (url, init = {}) => {
-      requests.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
-      if (url.includes("push_subscriptions?select=")) {
-        return {
-          ok: true,
-          status: 200,
-          headers: { get: () => "application/json" },
-          json: async () => [
-            {
-              endpoint: "https://fcm.googleapis.com/fcm/send/a",
-              p256dh: "p256",
-              auth: "auth1",
-              district: "Visakhapatnam",
-            },
-          ],
-        };
-      }
-      if (url.includes("dispatched_alerts?select=")) {
-        return {
-          ok: true,
-          status: 200,
-          headers: { get: () => "application/json" },
-          json: async () => [{ dedupe_key: "IMD:old-1" }],
-        };
-      }
-      return { ok: true, status: 204, headers: { get: () => "" } };
+  it("matches CAP polygon, CAP circle, and falls back to district polygons + areaDesc", () => {
+    const polyAlert = {
+      areas: [
+        {
+          areaDesc: "Coastal Sector",
+          polygons: ["17.6,83.1 17.6,83.4 17.9,83.4 17.9,83.1 17.6,83.1"],
+          circles: [],
+        },
+      ],
     };
+    assert.equal(
+      matchAlertToSubscriber({ alert: polyAlert, subscriber: { lat: 17.7, lng: 83.2 } }),
+      true
+    );
+    assert.equal(
+      matchAlertToSubscriber({ alert: polyAlert, subscriber: { lat: 15.8, lng: 80.5 } }),
+      false
+    );
 
-    const store = createSupabasePushStore({
-      supabaseUrl: "https://demo.supabase.co",
-      serviceRoleKey: "service-role-secret",
-      fetchImpl: mockFetch,
-    });
-    assert.equal(store.isConfigured(), true);
+    const circleAlert = {
+      areas: [{ areaDesc: "Storm Circle", polygons: [], circles: ["17.7,83.2 25"] }],
+    };
+    assert.equal(
+      matchAlertToSubscriber({ alert: circleAlert, subscriber: { lat: 17.75, lng: 83.25 } }),
+      true
+    );
+    assert.equal(
+      matchAlertToSubscriber({ alert: circleAlert, subscriber: { lat: 15.8, lng: 80.5 } }),
+      false
+    );
 
-    await store.upsertSubscription({
-      endpoint: "https://fcm.googleapis.com/fcm/send/a",
-      keys: { p256dh: "p256", auth: "auth1" },
-      district: "Visakhapatnam",
-    });
-    const subs = await store.listSubscriptions();
-    assert.equal(subs.length, 1);
-    assert.equal(subs[0].district, "Visakhapatnam");
-
-    const seen = await store.getDispatchedKeys(["IMD:old-1", "IMD:new-2"]);
-    assert.equal(seen.has("IMD:old-1"), true);
-    assert.equal(seen.has("IMD:new-2"), false);
-
-    await store.markAlertsDispatched([{ dedupeKey: "IMD:new-2", source: "IMD", title: "Cyclone" }]);
-    await store.deleteSubscription("https://fcm.googleapis.com/fcm/send/a");
-
-    assert.equal(requests.length, 5);
-    assert.equal(requests[0].method, "POST");
-    assert.equal(requests[4].method, "DELETE");
+    const textAlert = {
+      areas: [{ areaDesc: "Visakhapatnam district", polygons: [], circles: [] }],
+    };
+    assert.equal(
+      matchAlertToSubscriber({
+        alert: textAlert,
+        subscriber: { lat: 17.72, lng: 83.21, district: null },
+        censusDistricts: TEST_DISTRICTS,
+      }),
+      true
+    );
+    assert.equal(
+      matchAlertToSubscriber({
+        alert: textAlert,
+        subscriber: { lat: 15.85, lng: 80.52, district: null },
+        censusDistricts: TEST_DISTRICTS,
+      }),
+      false
+    );
   });
 });
 
-describe("dispatchNewAlertsToWebPush", () => {
-  it("skips duplicates, matches districts, and removes 404/410 expired subscriptions", async () => {
+describe("createSupabasePushStore", () => {
+  it("reports unconfigured when env vars are missing", async () => {
+    const store = createSupabasePushStore({ supabaseUrl: "", serviceRoleKey: "" });
+    assert.equal(store.isConfigured(), false);
+    await assert.rejects(() => store.listSubscriptions(), /not configured/i);
+  });
+
+  it("rounds coordinates to 2 decimals when saving subscription and location", async () => {
+    const bodies = [];
+    const mockFetch = async (_url, init = {}) => {
+      if (init.body) bodies.push(JSON.parse(init.body));
+      return { ok: true, status: 204, headers: { get: () => "" } };
+    };
+    const store = createSupabasePushStore({
+      supabaseUrl: "https://demo.supabase.co",
+      serviceRoleKey: "secret",
+      fetchImpl: mockFetch,
+    });
+    await store.upsertSubscription({
+      endpoint: "https://fcm.googleapis.com/fcm/send/1",
+      keys: { p256dh: "p", auth: "a" },
+      secretHash: hashSubscriptionSecret("sec"),
+      lat: 17.6868123,
+      lng: 83.2185456,
+    });
+    await store.updateSubscriptionLocation({
+      endpoint: "https://fcm.googleapis.com/fcm/send/1",
+      lat: 15.8412,
+      lng: 80.5084,
+    });
+    assert.equal(bodies[0].lat, 17.69);
+    assert.equal(bodies[0].lng, 83.22);
+    assert.equal(bodies[1].lat, 15.84);
+    assert.equal(bodies[1].lng, 80.51);
+  });
+});
+
+describe("dispatchNewAlertsToWebPush (per-user, Orange/Red only, escalation, expiry)", () => {
+  it("filters out Yellow/Green, delivers per user, handles Orange->Red escalation, retries failures, and prunes expired", async () => {
     const store = makeInMemoryStore({
       subs: [
         {
-          endpoint: "https://fcm.googleapis.com/fcm/send/vizag-ok",
+          endpoint: "https://fcm.googleapis.com/fcm/send/user-a",
           keys: { p256dh: "k1", auth: "a1" },
-          district: "Visakhapatnam",
+          lat: 17.7,
+          lng: 83.2,
         },
         {
-          endpoint: "https://fcm.googleapis.com/fcm/send/nellore-skip",
+          endpoint: "https://fcm.googleapis.com/fcm/send/user-b-moved-in",
           keys: { p256dh: "k2", auth: "a2" },
-          district: "Nellore",
+          lat: 17.71,
+          lng: 83.21,
+        },
+        {
+          endpoint: "https://fcm.googleapis.com/fcm/send/user-far",
+          keys: { p256dh: "k3", auth: "a3" },
+          lat: 15.85,
+          lng: 80.5,
         },
         {
           endpoint: "https://fcm.googleapis.com/fcm/send/expired-410",
-          keys: { p256dh: "k3", auth: "a3" },
-          district: null, // receives all AP
-        },
-        {
-          endpoint: "https://fcm.googleapis.com/fcm/send/expired-404",
           keys: { p256dh: "k4", auth: "a4" },
-          district: null,
-        },
-        {
-          endpoint: "https://fcm.googleapis.com/fcm/send/temp-500",
-          keys: { p256dh: "k5", auth: "a5" },
-          district: null,
+          lat: 17.7,
+          lng: 83.2,
         },
       ],
-      sent: ["IMD:cap-old"],
+      deliveries: [
+        {
+          endpoint: "https://fcm.googleapis.com/fcm/send/user-a",
+          alertId: "IMD:alert-1",
+          tier: "ORANGE",
+          expiresAt: FUTURE_EXPIRES,
+        },
+        {
+          endpoint: "https://fcm.googleapis.com/fcm/send/user-a",
+          alertId: "IMD:expired-old",
+          tier: "RED",
+          expiresAt: PAST_EXPIRES,
+        },
+      ],
     });
 
-    const delivered = [];
-    let shouldFailTemp = true;
+    const sentTo = [];
+    let failUserB = true;
     const fakePush = {
       setVapidDetails: () => {},
-      sendNotification: async (sub, payload) => {
+      sendNotification: async (sub) => {
         if (sub.endpoint.includes("expired-410")) {
           const e = new Error("Gone");
           e.statusCode = 410;
           throw e;
         }
-        if (sub.endpoint.includes("expired-404")) {
-          const e = new Error("Not found");
-          e.statusCode = 404;
-          throw e;
-        }
-        if (sub.endpoint.includes("temp-500") && shouldFailTemp) {
-          const e = new Error("Temporary failure");
+        if (sub.endpoint.includes("user-b") && failUserB) {
+          const e = new Error("Transient 500");
           e.statusCode = 500;
           throw e;
         }
-        delivered.push({ endpoint: sub.endpoint, payload: JSON.parse(payload) });
+        sentTo.push(sub.endpoint);
       },
     };
 
-    const rawAlerts = [
-      { source: "IMD", id: "cap-old", headline: "Old alert", severity: "Orange" },
+    const orangeAlerts = [
+      { source: "IMD", id: "yellow-skip", headline: "Watch", severityColor: "yellow", expires: FUTURE_EXPIRES },
+      { source: "IMD", id: "moderate-skip", headline: "Moderate", severity: "Moderate", expires: FUTURE_EXPIRES },
       {
         source: "IMD",
-        id: "cap-new",
-        headline: "Heavy rain warning",
-        severity: "Red",
-        areas: [{ areaDesc: "Visakhapatnam district" }],
+        id: "alert-1",
+        headline: "Heavy Rain",
+        severity: "ALERT",
+        severityColor: "orange",
+        expires: FUTURE_EXPIRES,
+        areas: [{ areaDesc: "Visakhapatnam", polygons: [], circles: [] }],
       },
     ];
 
-    const summary = await dispatchNewAlertsToWebPush({
-      rawAlerts,
+    const run1 = await dispatchNewAlertsToWebPush({
+      rawAlerts: orangeAlerts,
       store,
       pushClient: fakePush,
       vapidConfig: VALID_VAPID,
+      censusDistricts: TEST_DISTRICTS,
+      nowMs: NOW_MS,
     });
 
-    assert.equal(summary.fetchedAlerts, 2);
-    assert.equal(summary.newAlerts, 1);
-    assert.equal(summary.skippedDuplicates, 1);
-    assert.equal(summary.sentCount, 1);
-    assert.equal(summary.removedExpiredCount, 2);
-    assert.equal(summary.failedCount, 1);
-    assert.equal(summary.deferredForRetryCount, 1);
-    assert.equal(delivered[0].endpoint, "https://fcm.googleapis.com/fcm/send/vizag-ok");
+    assert.equal(store.deliveryMap.has("https://fcm.googleapis.com/fcm/send/user-a::IMD:expired-old"), false);
+    assert.equal(run1.filteredOutNonDanger, 2);
+    assert.equal(run1.eligibleAlerts, 1);
+    assert.equal(run1.skippedDuplicates, 1);
+    assert.equal(run1.removedExpiredCount, 1);
+    assert.equal(run1.deferredForRetryCount, 1);
     assert.equal(store.subscriptions.has("https://fcm.googleapis.com/fcm/send/expired-410"), false);
-    assert.equal(store.subscriptions.has("https://fcm.googleapis.com/fcm/send/expired-404"), false);
-    assert.equal(store.subscriptions.has("https://fcm.googleapis.com/fcm/send/temp-500"), true);
-    // Transient failure must NOT mark the alert as dispatched so it retries.
-    assert.equal(store.dispatched.has("IMD:cap-new"), false);
 
-    // Retry succeeds -> now marked as dispatched.
-    shouldFailTemp = false;
-    const retryRun = await dispatchNewAlertsToWebPush({
-      rawAlerts,
+    failUserB = false;
+    sentTo.length = 0;
+    const run2 = await dispatchNewAlertsToWebPush({
+      rawAlerts: orangeAlerts,
       store,
       pushClient: fakePush,
       vapidConfig: VALID_VAPID,
+      censusDistricts: TEST_DISTRICTS,
+      nowMs: NOW_MS,
     });
-    assert.equal(retryRun.newAlerts, 1);
-    assert.equal(retryRun.deferredForRetryCount, 0);
-    assert.equal(store.dispatched.has("IMD:cap-new"), true);
+    assert.deepEqual(sentTo, ["https://fcm.googleapis.com/fcm/send/user-b-moved-in"]);
+    assert.equal(run2.sentCount, 1);
 
-    // Third run with same alerts sends zero duplicates.
-    const thirdRun = await dispatchNewAlertsToWebPush({
-      rawAlerts,
+    sentTo.length = 0;
+    const redAlerts = [{ ...orangeAlerts[2], severity: "WARNING", severityColor: "red" }];
+    const run3 = await dispatchNewAlertsToWebPush({
+      rawAlerts: redAlerts,
       store,
       pushClient: fakePush,
       vapidConfig: VALID_VAPID,
+      censusDistricts: TEST_DISTRICTS,
+      nowMs: NOW_MS,
     });
-    assert.equal(thirdRun.newAlerts, 0);
-    assert.equal(thirdRun.skippedDuplicates, 2);
-    assert.equal(thirdRun.sentCount, 0);
+    assert.equal(run3.sentCount, 2);
+    assert.equal(run3.escalatedCount, 2);
+
+    const run4 = await dispatchNewAlertsToWebPush({
+      rawAlerts: redAlerts,
+      store,
+      pushClient: fakePush,
+      vapidConfig: VALID_VAPID,
+      censusDistricts: TEST_DISTRICTS,
+      nowMs: NOW_MS,
+    });
+    assert.equal(run4.sentCount, 0);
+    assert.equal(run4.skippedDuplicates, 2);
   });
 });
 
-describe("/api/push management routes", () => {
-  it("supports subscribe/unsubscribe with validation and 503 when unconfigured", async () => {
-    const unconfSrv = await startServer(
+describe("/api/push management routes (ownership secret + rate limits)", () => {
+  it("issues per-subscription secret, blocks cross-user overwrite/location/unsubscribe, and rate limits", async () => {
+    const store = makeInMemoryStore({
+      subs: [
+        {
+          endpoint: "https://fcm.googleapis.com/fcm/send/legacy",
+          keys: { p256dh: "p", auth: "a" },
+          secretHash: null,
+        },
+      ],
+    });
+    const srv = await startServer(
       createPushManagementRouter({
-        store: makeInMemoryStore({ configured: false }),
-        enableRateLimit: false,
+        store,
+        enableRateLimit: true,
+        rateLimitMax: 10,
       })
     );
     try {
-      const r = await fetch(`${unconfSrv.baseUrl}/api/push/subscribe`, {
+      // Legacy row without secret_hash cannot be overwritten (409)
+      const legacyOverwrite = await fetch(`${srv.baseUrl}/api/push/subscribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           subscription: {
-            endpoint: "https://fcm.googleapis.com/fcm/send/1",
+            endpoint: "https://fcm.googleapis.com/fcm/send/legacy",
+            keys: { p256dh: "p2", auth: "a2" },
+          },
+        }),
+      });
+      assert.equal(legacyOverwrite.status, 409);
+
+      // New subscribe returns a 64-char secret
+      const subRes = await fetch(`${srv.baseUrl}/api/push/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subscription: {
+            endpoint: "https://fcm.googleapis.com/fcm/send/u1",
             keys: { p256dh: "p", auth: "a" },
           },
+          lat: 17.6868,
+          lng: 83.2185,
         }),
       });
-      assert.equal(r.status, 503);
-    } finally {
-      await unconfSrv.close();
-    }
+      assert.equal(subRes.status, 200);
+      const { subscriptionSecret } = await subRes.json();
+      assert.equal(typeof subscriptionSecret, "string");
+      assert.equal(subscriptionSecret.length, 64);
 
-    const store = makeInMemoryStore();
-    const srv = await startServer(
-      createPushManagementRouter({ store, enableRateLimit: false })
-    );
-    try {
-      // Missing keys -> 400
-      const bad = await fetch(`${srv.baseUrl}/api/push/subscribe`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/1" },
-        }),
-      });
-      assert.equal(bad.status, 400);
-
-      // Valid subscribe -> 200
-      const ok = await fetch(`${srv.baseUrl}/api/push/subscribe`, {
+      // Overwrite without secret -> 401
+      const steal = await fetch(`${srv.baseUrl}/api/push/subscribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           subscription: {
-            endpoint: "https://fcm.googleapis.com/fcm/send/user-1",
-            keys: { p256dh: "p256dh-val", auth: "auth-val" },
+            endpoint: "https://fcm.googleapis.com/fcm/send/u1",
+            keys: { p256dh: "evil", auth: "evil" },
           },
-          district: "Bapatla",
         }),
       });
-      assert.equal(ok.status, 200);
-      assert.equal(store.subscriptions.size, 1);
+      assert.equal(steal.status, 401);
 
-      // Unsubscribe -> 200
-      const del = await fetch(`${srv.baseUrl}/api/push/unsubscribe`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/user-1" }),
+      // Location update with wrong secret -> 401
+      const badLoc = await fetch(`${srv.baseUrl}/api/push/location`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-subscription-secret": "wrong" },
+        body: JSON.stringify({
+          endpoint: "https://fcm.googleapis.com/fcm/send/u1",
+          lat: 15.85,
+          lng: 80.5,
+        }),
       });
-      assert.equal(del.status, 200);
-      assert.equal(store.subscriptions.size, 0);
+      assert.equal(badLoc.status, 401);
+
+      // Location update with valid secret -> 200 (rounded)
+      const okLoc = await fetch(`${srv.baseUrl}/api/push/location`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-subscription-secret": subscriptionSecret },
+        body: JSON.stringify({
+          endpoint: "https://fcm.googleapis.com/fcm/send/u1",
+          lat: 15.849,
+          lng: 80.501,
+        }),
+      });
+      assert.equal(okLoc.status, 200);
+      const locData = await okLoc.json();
+      assert.equal(locData.lat, 15.85);
+      assert.equal(locData.lng, 80.5);
+
+      // Unsubscribe with wrong secret -> 401
+      const badDel = await fetch(`${srv.baseUrl}/api/push/unsubscribe`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", "x-subscription-secret": "wrong" },
+        body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/u1" }),
+      });
+      assert.equal(badDel.status, 401);
+
+      // Unsubscribe with valid secret -> 200
+      const okDel = await fetch(`${srv.baseUrl}/api/push/unsubscribe`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", "x-subscription-secret": subscriptionSecret },
+        body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/u1" }),
+      });
+      assert.equal(okDel.status, 200);
+      assert.equal(store.subscriptions.has("https://fcm.googleapis.com/fcm/send/u1"), false);
     } finally {
       await srv.close();
     }
   });
 
-  it("protects POST /api/push/dispatch with CRON_SECRET and dispatches fresh IMD alerts", async () => {
-    const store = makeInMemoryStore({
-      subs: [
-        {
-          endpoint: "https://updates.push.services.mozilla.com/wpush/v2/sub1",
-          keys: { p256dh: "p1", auth: "a1" },
-          district: null,
-        },
-      ],
-    });
-    const fakePush = {
-      setVapidDetails: () => {},
-      sendNotification: async () => {},
-    };
+  it("protects POST /api/push/dispatch with CRON_SECRET and returns 502 on failed IMD fetch", async () => {
     const srv = await startServer(
       createPushManagementRouter({
-        store,
-        pushClient: fakePush,
-        fetchAlerts: async () => ({
-          value: {
-            alerts: [
-              { source: "IMD", id: "cap-99", headline: "Cyclone Watch", severity: "Orange" },
-            ],
-          },
-        }),
-        getCensusEntry: () => ({ value: { districts: [{ name: "Bapatla" }] } }),
+        store: makeInMemoryStore(),
+        pushClient: { setVapidDetails: () => {}, sendNotification: async () => {} },
+        fetchAlerts: async () => ({ status: "unavailable", value: null }),
+        getCensusEntry: () => ({ value: { districts: TEST_DISTRICTS } }),
         getVapidConfig: () => VALID_VAPID,
-        getCronSecret: () => "super-secret-token",
+        getCronSecret: () => "secret-xyz",
         enableRateLimit: false,
       })
     );
@@ -332,105 +516,13 @@ describe("/api/push management routes", () => {
       const noAuth = await fetch(`${srv.baseUrl}/api/push/dispatch`, { method: "POST" });
       assert.equal(noAuth.status, 401);
 
-      const wrongAuth = await fetch(`${srv.baseUrl}/api/push/dispatch`, {
+      const badFeed = await fetch(`${srv.baseUrl}/api/push/dispatch`, {
         method: "POST",
-        headers: { Authorization: "Bearer wrong-token" },
-      });
-      assert.equal(wrongAuth.status, 401);
-
-      const okBearer = await fetch(`${srv.baseUrl}/api/push/dispatch`, {
-        method: "POST",
-        headers: { Authorization: "Bearer super-secret-token" },
-      });
-      assert.equal(okBearer.status, 200);
-      const data = await okBearer.json();
-      assert.equal(data.ok, true);
-      assert.equal(data.newAlerts, 1);
-      assert.equal(data.sentCount, 1);
-
-      const okHeader = await fetch(`${srv.baseUrl}/api/push/dispatch`, {
-        method: "POST",
-        headers: { "x-cron-secret": "super-secret-token" },
-      });
-      assert.equal(okHeader.status, 200);
-      const data2 = await okHeader.json();
-      assert.equal(data2.skippedDuplicates, 1);
-      assert.equal(data2.sentCount, 0);
-    } finally {
-      await srv.close();
-    }
-  });
-
-  it("returns 502 when IMD fetch fails or returns malformed data, and rate limits subscribe/unsubscribe", async () => {
-    const failedSrv = await startServer(
-      createPushManagementRouter({
-        store: makeInMemoryStore(),
-        pushClient: { setVapidDetails: () => {}, sendNotification: async () => {} },
-        fetchAlerts: async () => ({ status: "unavailable", value: null }),
-        getVapidConfig: () => VALID_VAPID,
-        getCronSecret: () => "secret-1",
-        enableRateLimit: false,
-      })
-    );
-    try {
-      const badFeed = await fetch(`${failedSrv.baseUrl}/api/push/dispatch`, {
-        method: "POST",
-        headers: { Authorization: "Bearer secret-1" },
+        headers: { Authorization: "Bearer secret-xyz" },
       });
       assert.equal(badFeed.status, 502);
     } finally {
-      await failedSrv.close();
-    }
-
-    const app = express();
-    app.set("trust proxy", 1);
-    app.use(express.json());
-    app.use(
-      "/api/push",
-      createPushManagementRouter({
-        store: makeInMemoryStore(),
-        enableRateLimit: true,
-        rateLimitMax: 2,
-      })
-    );
-    const server = await new Promise((resolve) => {
-      const s = app.listen(0, () => resolve(s));
-    });
-    try {
-      const base = `http://127.0.0.1:${server.address().port}`;
-      const subBody = JSON.stringify({
-        subscription: {
-          endpoint: "https://fcm.googleapis.com/fcm/send/u1",
-          keys: { p256dh: "p", auth: "a" },
-        },
-      });
-      const r1 = await fetch(`${base}/api/push/subscribe`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Forwarded-For": "1.2.3.4" },
-        body: subBody,
-      });
-      const r2 = await fetch(`${base}/api/push/unsubscribe`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json", "X-Forwarded-For": "1.2.3.4" },
-        body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/u1" }),
-      });
-      const r3 = await fetch(`${base}/api/push/subscribe`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Forwarded-For": "1.2.3.4" },
-        body: subBody,
-      });
-      // Different client IP behind Vercel edge proxy gets its own bucket.
-      const otherIp = await fetch(`${base}/api/push/subscribe`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Forwarded-For": "5.6.7.8" },
-        body: subBody,
-      });
-      assert.equal(r1.status, 200);
-      assert.equal(r2.status, 200);
-      assert.equal(r3.status, 429);
-      assert.equal(otherIp.status, 200);
-    } finally {
-      await new Promise((r) => server.close(r));
+      await srv.close();
     }
   });
 });

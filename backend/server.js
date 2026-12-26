@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
+import { rateLimit } from "express-rate-limit";
 import {
   sourceRegistry,
   recordSourceSuccess,
@@ -43,14 +44,38 @@ export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
   const app = express();
   // Trust Vercel's single edge proxy hop so rate limiters key on each real client IP.
   app.set("trust proxy", 1);
-  const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
-  let censusInitPromise = null;
-  let refreshInFlight = null;
+
+  // Baseline security headers on all API responses.
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=()");
+    next();
+  });
+
+  const isProd = process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
+  const allowedOrigins = String(process.env.ALLOWED_ORIGIN || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const devFallbackOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
+  const effectiveOrigins = allowedOrigins.length > 0 ? allowedOrigins : isProd ? [] : devFallbackOrigins;
 
   app.use(
-    cors(allowedOrigin ? { origin: allowedOrigin } : undefined)
+    cors({
+      origin(origin, callback) {
+        // Non-browser requests (cron, curl, server-to-server) have no Origin header.
+        if (!origin) return callback(null, true);
+        if (effectiveOrigins.includes(origin)) return callback(null, true);
+        return callback(null, false);
+      },
+    })
   );
-  app.use(express.json());
+  app.use(express.json({ limit: "32kb" }));
+  let censusInitPromise = null;
+  let refreshInFlight = null;
 
   if (lazyInit) {
     app.use(async (_req, _res, next) => {
@@ -119,10 +144,25 @@ export function createApp({ lazyInit = process.env.VERCEL === "1" } = {}) {
     res.json(getTelemetryStatus());
   });
 
+  const readLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many requests. Please wait a moment." },
+  });
+  const relocationLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 30,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many relocation requests. Please wait a moment." },
+  });
+
   app.use("/api/auth", createAuthRouter());
-  app.use("/api/hazard", createHazardRouter());
-  app.use("/api/relocation", createRelocationRouter());
-  app.use("/api/shelters", createSheltersRouter());
+  app.use("/api/hazard", readLimiter, createHazardRouter());
+  app.use("/api/relocation", relocationLimiter, createRelocationRouter());
+  app.use("/api/shelters", readLimiter, createSheltersRouter());
   app.use("/api/alerts", createAlertsRouter());
   app.use("/api/assistant", createAssistantRouter());
   app.use("/api/send", createPushRouter());

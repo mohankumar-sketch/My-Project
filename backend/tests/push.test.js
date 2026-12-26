@@ -2,9 +2,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import {
-  MAX_BODY_LENGTH,
-  MAX_TITLE_LENGTH,
+  FIXED_TEST_NOTIFICATION,
   createPushRouter,
+  hashSubscriptionSecret,
   isAllowedPushEndpoint,
 } from "../routes/push.js";
 
@@ -34,11 +34,26 @@ function makeFakePushClient() {
   };
 }
 
+function makeFakeStore(entries = []) {
+  const map = new Map(entries.map((e) => [e.endpoint, e]));
+  return {
+    isConfigured: () => true,
+    getSubscriptionByEndpoint: async (endpoint) => map.get(endpoint) ?? null,
+  };
+}
+
 const VALID_CONFIG = () => ({
   publicKey: "PUB_KEY_TEST",
   privateKey: "PRIV_KEY_TEST",
   subject: "mailto:test@example.com",
 });
+
+const OWNER_SECRET = "a".repeat(64);
+const OWNER_SUB = {
+  endpoint: "https://fcm.googleapis.com/fcm/send/ok-1",
+  keys: { p256dh: "p256", auth: "auth1" },
+  secretHash: hashSubscriptionSecret(OWNER_SECRET),
+};
 
 describe("isAllowedPushEndpoint", () => {
   it("accepts HTTPS endpoints from known browser push services", () => {
@@ -65,23 +80,20 @@ describe("isAllowedPushEndpoint", () => {
 });
 
 describe("POST /api/send", () => {
-  it("returns 503 when VAPID keys are missing", async () => {
+  it("returns 503 when VAPID keys or subject are missing", async () => {
     const srv = await startServer(
       createPushRouter({
+        store: makeFakeStore([OWNER_SUB]),
         pushClient: makeFakePushClient(),
         enableRateLimit: false,
-        getConfig: () => ({ publicKey: "", privateKey: "", subject: "mailto:test@example.com" }),
+        getConfig: () => ({ publicKey: "", privateKey: "", subject: "" }),
       })
     );
     try {
       const res = await fetch(`${srv.baseUrl}/api/send`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/1" },
-          title: "Test",
-          body: "Hello",
-        }),
+        headers: { "Content-Type": "application/json", "x-subscription-secret": OWNER_SECRET },
+        body: JSON.stringify({ endpoint: OWNER_SUB.endpoint }),
       });
       assert.equal(res.status, 503);
     } finally {
@@ -89,66 +101,64 @@ describe("POST /api/send", () => {
     }
   });
 
-  it("validates endpoint allowlist and title/body types and lengths", async () => {
+  it("requires valid ownership secret and sends ONLY the fixed server-side message", async () => {
     const fake = makeFakePushClient();
     const srv = await startServer(
       createPushRouter({
+        store: makeFakeStore([OWNER_SUB]),
         pushClient: fake,
         enableRateLimit: false,
         getConfig: VALID_CONFIG,
       })
     );
     try {
-      // Unknown push host
+      // Unknown push host -> 400
       const badHost = await fetch(`${srv.baseUrl}/api/send`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: { endpoint: "https://internal.local/secret" },
-          title: "Test",
-          body: "Hi",
-        }),
+        headers: { "Content-Type": "application/json", "x-subscription-secret": OWNER_SECRET },
+        body: JSON.stringify({ endpoint: "https://internal.local/secret" }),
       });
       assert.equal(badHost.status, 400);
 
-      // Title too long
-      const longTitle = await fetch(`${srv.baseUrl}/api/send`, {
+      // Missing secret -> 401
+      const noSecret = await fetch(`${srv.baseUrl}/api/send`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/1" },
-          title: "a".repeat(MAX_TITLE_LENGTH + 1),
-          body: "Hi",
-        }),
+        body: JSON.stringify({ endpoint: OWNER_SUB.endpoint }),
       });
-      assert.equal(longTitle.status, 400);
+      assert.equal(noSecret.status, 401);
 
-      // Body too long
-      const longBody = await fetch(`${srv.baseUrl}/api/send`, {
+      // Wrong secret -> 401
+      const badSecret = await fetch(`${srv.baseUrl}/api/send`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/1" },
-          title: "Hi",
-          body: "b".repeat(MAX_BODY_LENGTH + 1),
-        }),
+        headers: { "Content-Type": "application/json", "x-subscription-secret": "wrong" },
+        body: JSON.stringify({ endpoint: OWNER_SUB.endpoint }),
       });
-      assert.equal(longBody.status, 400);
+      assert.equal(badSecret.status, 401);
 
-      // Valid request
+      // Unknown subscription -> 404
+      const missingSub = await fetch(`${srv.baseUrl}/api/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-subscription-secret": OWNER_SECRET },
+        body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/not-found" }),
+      });
+      assert.equal(missingSub.status, 404);
+
+      // Valid owner tries to inject custom title/body -> server ignores them and sends fixed message!
       const ok = await fetch(`${srv.baseUrl}/api/send`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-subscription-secret": OWNER_SECRET },
         body: JSON.stringify({
-          subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/ok-1" },
-          title: "  ALERTX Test  ",
-          body: "  It works!  ",
+          endpoint: OWNER_SUB.endpoint,
+          title: "FAKE RED ALERT EVACUATE",
+          body: "phishing link",
         }),
       });
       assert.equal(ok.status, 200);
       assert.deepEqual(await ok.json(), { ok: true });
       const sent = fake.calls.find((c) => c.type === "send");
-      assert.deepEqual(sent.payload, { title: "ALERTX Test", body: "It works!" });
+      assert.equal(sent.payload.title, FIXED_TEST_NOTIFICATION.title);
+      assert.equal(sent.payload.body, FIXED_TEST_NOTIFICATION.body);
     } finally {
       await srv.close();
     }
@@ -157,6 +167,7 @@ describe("POST /api/send", () => {
   it("enforces rate limiting and returns 429 when exceeded", async () => {
     const srv = await startServer(
       createPushRouter({
+        store: makeFakeStore([OWNER_SUB]),
         pushClient: makeFakePushClient(),
         enableRateLimit: true,
         rateLimitMax: 2,
@@ -165,29 +176,15 @@ describe("POST /api/send", () => {
       })
     );
     try {
-      const payload = JSON.stringify({
-        subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/rl-1" },
-        title: "Test",
-        body: "Ping",
-      });
-      const r1 = await fetch(`${srv.baseUrl}/api/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-      });
-      const r2 = await fetch(`${srv.baseUrl}/api/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-      });
-      const r3 = await fetch(`${srv.baseUrl}/api/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-      });
-      assert.equal(r1.status, 200);
-      assert.equal(r2.status, 200);
-      assert.equal(r3.status, 429);
+      const send = () =>
+        fetch(`${srv.baseUrl}/api/send`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-subscription-secret": OWNER_SECRET },
+          body: JSON.stringify({ endpoint: OWNER_SUB.endpoint }),
+        });
+      assert.equal((await send()).status, 200);
+      assert.equal((await send()).status, 200);
+      assert.equal((await send()).status, 429);
     } finally {
       await srv.close();
     }

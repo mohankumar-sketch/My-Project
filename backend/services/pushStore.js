@@ -1,6 +1,8 @@
-// Supabase Postgres REST store for Web Push subscriptions and alert deduplication.
-// Uses Supabase's HTTPS PostgREST API with Node's native fetch — zero extra npm packages
-// and zero connection-pool issues on Vercel serverless functions.
+// Supabase Postgres REST store for location-based Web Push subscriptions,
+// per-subscription ownership secret hashes, and per-user alert delivery tracking.
+// Uses Supabase's HTTPS PostgREST API with Node's native fetch — zero extra npm packages.
+
+import { roundCoord2 } from "./geoAlertMatcher.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -9,7 +11,6 @@ function normalizeBaseUrl(raw) {
 }
 
 function encodeInFilter(values) {
-  // PostgREST expects quoted values inside in.(...) for keys containing colons/slashes/spaces.
   const escaped = values.map((v) => `"${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`);
   return `in.(${escaped.join(",")})`;
 }
@@ -29,7 +30,9 @@ export function createSupabasePushStore({
 
   async function request(pathAndQuery, { method = "GET", body, prefer } = {}) {
     if (!isConfigured()) {
-      const err = new Error("Supabase is not configured (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).");
+      const err = new Error(
+        "Supabase is not configured (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)."
+      );
       err.code = "SUPABASE_UNCONFIGURED";
       throw err;
     }
@@ -68,20 +71,91 @@ export function createSupabasePushStore({
     }
   }
 
-  async function upsertSubscription({ endpoint, keys, district = null }) {
+  async function getSubscriptionByEndpoint(endpoint) {
+    const q = new URLSearchParams({
+      select: "endpoint,p256dh,auth,secret_hash,district,lat,lng,location_updated_at",
+      endpoint: `eq.${endpoint}`,
+      limit: "1",
+    });
+    const rows = await request(`push_subscriptions?${q.toString()}`, { method: "GET" });
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      endpoint: r.endpoint,
+      keys: { p256dh: r.p256dh, auth: r.auth },
+      secretHash: r.secret_hash ?? null,
+      district: r.district ?? null,
+      lat: typeof r.lat === "number" && Number.isFinite(r.lat) ? r.lat : null,
+      lng: typeof r.lng === "number" && Number.isFinite(r.lng) ? r.lng : null,
+      locationUpdatedAt: r.location_updated_at ?? null,
+    };
+  }
+
+  async function upsertSubscription({
+    endpoint,
+    keys,
+    secretHash = null,
+    district = null,
+    lat = null,
+    lng = null,
+    locationUpdatedAt = null,
+  }) {
     const cleanDistrict =
       typeof district === "string" && district.trim() !== ""
         ? district.trim()
         : null;
+    const roundedLat = roundCoord2(lat);
+    const roundedLng = roundCoord2(lng);
+    const hasCoords = roundedLat !== null && roundedLng !== null;
+    const nowIso = new Date().toISOString();
+
+    const body = {
+      endpoint,
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+      district: cleanDistrict,
+      lat: hasCoords ? roundedLat : null,
+      lng: hasCoords ? roundedLng : null,
+      location_updated_at: hasCoords ? locationUpdatedAt || nowIso : null,
+      updated_at: nowIso,
+    };
+    if (secretHash) {
+      body.secret_hash = secretHash;
+    }
+
     await request("push_subscriptions?on_conflict=endpoint", {
       method: "POST",
       prefer: "resolution=merge-duplicates,return=minimal",
+      body,
+    });
+  }
+
+  async function updateSubscriptionLocation({
+    endpoint,
+    lat = null,
+    lng = null,
+    district = null,
+    locationUpdatedAt = null,
+  }) {
+    const roundedLat = roundCoord2(lat);
+    const roundedLng = roundCoord2(lng);
+    const hasCoords = roundedLat !== null && roundedLng !== null;
+    const cleanDistrict =
+      typeof district === "string" && district.trim() !== ""
+        ? district.trim()
+        : null;
+    const nowIso = new Date().toISOString();
+    const q = new URLSearchParams({ endpoint: `eq.${endpoint}` });
+
+    await request(`push_subscriptions?${q.toString()}`, {
+      method: "PATCH",
+      prefer: "return=minimal",
       body: {
-        endpoint,
-        p256dh: keys.p256dh,
-        auth: keys.auth,
+        lat: hasCoords ? roundedLat : null,
+        lng: hasCoords ? roundedLng : null,
         district: cleanDistrict,
-        updated_at: new Date().toISOString(),
+        location_updated_at: hasCoords ? locationUpdatedAt || nowIso : null,
+        updated_at: nowIso,
       },
     });
   }
@@ -96,7 +170,7 @@ export function createSupabasePushStore({
 
   async function listSubscriptions() {
     const rows = await request(
-      "push_subscriptions?select=endpoint,p256dh,auth,district",
+      "push_subscriptions?select=endpoint,p256dh,auth,district,lat,lng,location_updated_at",
       { method: "GET" }
     );
     if (!Array.isArray(rows)) return [];
@@ -106,59 +180,75 @@ export function createSupabasePushStore({
         endpoint: r.endpoint,
         keys: { p256dh: r.p256dh, auth: r.auth },
         district: r.district ?? null,
+        lat: typeof r.lat === "number" && Number.isFinite(r.lat) ? r.lat : null,
+        lng: typeof r.lng === "number" && Number.isFinite(r.lng) ? r.lng : null,
+        locationUpdatedAt: r.location_updated_at ?? null,
       }));
   }
 
-  async function getDispatchedKeys(dedupeKeys = []) {
-    const unique = [...new Set(dedupeKeys.filter((k) => typeof k === "string" && k.trim() !== ""))];
-    if (unique.length === 0) return new Set();
+  async function listDeliveriesForAlerts(alertIds = []) {
+    const unique = [...new Set(alertIds.filter((k) => typeof k === "string" && k.trim() !== ""))];
+    const map = new Map();
+    if (unique.length === 0) return map;
 
-    const found = new Set();
-    // Chunk IN queries to stay safely under URL length limits.
     const chunkSize = 50;
     for (let i = 0; i < unique.length; i += chunkSize) {
       const chunk = unique.slice(i, i + chunkSize);
       const q = new URLSearchParams({
-        select: "dedupe_key",
-        dedupe_key: encodeInFilter(chunk),
+        select: "endpoint,alert_id,tier",
+        alert_id: encodeInFilter(chunk),
       });
-      const rows = await request(`dispatched_alerts?${q.toString()}`, {
+      const rows = await request(`push_user_deliveries?${q.toString()}`, {
         method: "GET",
       });
       if (Array.isArray(rows)) {
         for (const r of rows) {
-          if (r?.dedupe_key) found.add(r.dedupe_key);
+          if (r?.endpoint && r?.alert_id && r?.tier) {
+            map.set(`${r.endpoint}::${r.alert_id}`, r.tier);
+          }
         }
       }
     }
-    return found;
+    return map;
   }
 
-  async function markAlertsDispatched(alerts = []) {
+  async function recordUserDeliveries(records = []) {
     const nowIso = new Date().toISOString();
-    const rows = alerts
-      .filter((a) => a?.dedupeKey)
-      .map((a) => ({
-        dedupe_key: a.dedupeKey,
-        source: a.source || "IMD",
-        title: String(a.title || "IMD Alert").slice(0, 200),
+    const rows = records
+      .filter((r) => r?.endpoint && r?.alertId && (r.tier === "ORANGE" || r.tier === "RED"))
+      .map((r) => ({
+        endpoint: r.endpoint,
+        alert_id: r.alertId,
+        tier: r.tier,
+        expires_at: r.expiresAt || nowIso,
         sent_at: nowIso,
       }));
     if (rows.length === 0) return;
 
-    await request("dispatched_alerts?on_conflict=dedupe_key", {
+    await request("push_user_deliveries?on_conflict=endpoint,alert_id", {
       method: "POST",
-      prefer: "resolution=ignore-duplicates,return=minimal",
+      prefer: "resolution=merge-duplicates,return=minimal",
       body: rows,
+    });
+  }
+
+  async function deleteExpiredDeliveries(nowIso = new Date().toISOString()) {
+    const q = new URLSearchParams({ expires_at: `lt.${nowIso}` });
+    await request(`push_user_deliveries?${q.toString()}`, {
+      method: "DELETE",
+      prefer: "return=minimal",
     });
   }
 
   return {
     isConfigured,
+    getSubscriptionByEndpoint,
     upsertSubscription,
+    updateSubscriptionLocation,
     deleteSubscription,
     listSubscriptions,
-    getDispatchedKeys,
-    markAlertsDispatched,
+    listDeliveriesForAlerts,
+    recordUserDeliveries,
+    deleteExpiredDeliveries,
   };
 }

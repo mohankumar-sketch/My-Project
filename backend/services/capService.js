@@ -119,9 +119,25 @@ function normalizeAreas(areaNode) {
   }));
 }
 
+function extractCapSeverityColor(info) {
+  const params = toArray(info?.parameter);
+  for (const param of params) {
+    const name = String(param?.valueName ?? "").trim().toLowerCase();
+    if (name === "severity_color" || name === "severitycolor" || name === "color" || name === "colour" || name === "color_code") {
+      const val = toNullableString(param?.value);
+      if (val) return val.toLowerCase();
+    }
+  }
+  return null;
+}
+
 export function normalizeCapAlert(alertNode, fallback = {}) {
   const info = pickPreferredInfo(alertNode?.info);
   const areas = info ? normalizeAreas(info.area) : [];
+  const severityColor =
+    extractCapSeverityColor(info) ??
+    toNullableString(fallback.severityColor)?.toLowerCase() ??
+    null;
 
   return {
     identifier:
@@ -139,6 +155,7 @@ export function normalizeCapAlert(alertNode, fallback = {}) {
     event: toNullableString(info?.event) ?? toNullableString(fallback.event),
     urgency: toNullableString(info?.urgency),
     severity: toNullableString(info?.severity) ?? toNullableString(fallback.severity),
+    severityColor,
     certainty: toNullableString(info?.certainty) ?? toNullableString(fallback.certainty),
     effective: toNullableString(info?.effective) ?? toNullableString(fallback.effective),
     onset: toNullableString(info?.onset) ?? toNullableString(fallback.onset),
@@ -212,6 +229,7 @@ function normalizeSachetJsonEntry(entry, fetchXmlBaseUrl) {
     event: toNullableString(entry?.disaster_type),
     urgency: null,
     severity: toNullableString(entry?.severity),
+    severityColor: toNullableString(entry?.severity_color)?.toLowerCase() ?? null,
     certainty: toNullableString(entry?.severity_level),
     effective: toNullableString(entry?.effective_start_time),
     onset: toNullableString(entry?.effective_start_time),

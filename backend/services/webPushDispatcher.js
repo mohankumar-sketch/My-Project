@@ -1,39 +1,40 @@
-// Automatic background Web Push dispatcher for IMD CAP alerts.
-// Reuses notificationService normalization/deduplication, checks persistent Supabase
-// storage so alerts are never sent twice, and deletes expired (404/410) subscriptions.
+// Location-based Web Push dispatcher for ORANGE and RED alerts ONLY.
+// - Matches each subscriber's rounded (lat, lng) against CAP polygon/circle boundaries
+//   (falling back to AP district polygon + areaDesc matching when CAP has no geometry).
+// - Tracks duplicates PER USER (endpoint, alert_id, tier), so a user who moves into an
+//   active alert area still receives it, and a user already notified of ORANGE gets
+//   notified again if the alert escalates to RED.
+// - Deletes expired delivery records once alerts expire and removes 404/410 subscriptions.
+// - Does NOT record failed deliveries (500/timeout) so they are retried on the next run.
 
 import { deduplicateAlerts } from "./notificationService.js";
+import {
+  TIER_RANK,
+  classifyAlertTier,
+  matchAlertToSubscriber,
+  resolveAlertExpiryIso,
+} from "./geoAlertMatcher.js";
 
-function matchesSubscriberDistrict(alert, subscriberDistrict) {
-  // Subscribers with no district filter receive all Andhra Pradesh alerts.
-  if (!subscriberDistrict || typeof subscriberDistrict !== "string" || subscriberDistrict.trim() === "") {
-    return true;
-  }
-  const target = subscriberDistrict.trim().toLowerCase();
-  const candidates = [];
-  if (typeof alert?.district === "string" && alert.district.trim()) {
-    candidates.push(alert.district.trim().toLowerCase());
-  }
-  if (Array.isArray(alert?.areas)) {
-    for (const area of alert.areas) {
-      if (typeof area?.areaDesc === "string" && area.areaDesc.trim()) {
-        candidates.push(area.areaDesc.trim().toLowerCase());
-      }
-    }
-  }
-  // If the alert covers broad AP without naming specific districts, notify everyone.
-  if (candidates.length === 0) return true;
-  return candidates.some((name) => name.includes(target) || target.includes(name));
-}
-
-function buildNotificationPayload(alert) {
-  const title = String(alert?.title || "ALERTX IMD Alert").slice(0, 100);
+function buildNotificationPayload(alert, tier) {
+  const prefix = tier === "RED" ? "RED ALERT: " : "ORANGE ALERT: ";
+  const rawTitle = String(alert?.title || "IMD Weather Alert");
+  const title = (rawTitle.toUpperCase().startsWith(tier) ? rawTitle : `${prefix}${rawTitle}`).slice(
+    0,
+    100
+  );
   const parts = [
-    alert?.severity || null,
     alert?.recommendedAction || alert?.description || null,
   ].filter(Boolean);
-  const body = (parts.join(" · ") || "Open ALERTX to view full alert details.").slice(0, 300);
-  return JSON.stringify({ title, body, url: "/", tag: alert?.dedupeKey || undefined });
+  const body = (parts.join(" · ") || "Open ALERTX to view affected zones and nearby shelters.").slice(
+    0,
+    300
+  );
+  return JSON.stringify({
+    title,
+    body,
+    url: "/",
+    tag: `${alert?.dedupeKey || "alert"}:${tier}`,
+  });
 }
 
 function isExpiredSubscriptionError(err) {
@@ -46,52 +47,60 @@ export async function dispatchNewAlertsToWebPush({
   store,
   pushClient,
   vapidConfig,
+  censusDistricts = [],
+  nowMs = Date.now(),
 } = {}) {
-  const normalized = deduplicateAlerts(rawAlerts);
-  if (normalized.length === 0) {
-    return {
-      fetchedAlerts: 0,
-      newAlerts: 0,
-      skippedDuplicates: 0,
-      subscriberCount: 0,
-      sentCount: 0,
-      removedExpiredCount: 0,
-      failedCount: 0,
-    };
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Always prune expired delivery records first so the table stays clean.
+  if (typeof store.deleteExpiredDeliveries === "function") {
+    await store.deleteExpiredDeliveries(nowIso);
   }
 
-  const keys = normalized.map((a) => a.dedupeKey);
-  const alreadySent = await store.getDispatchedKeys(keys);
-  const freshAlerts = normalized.filter((a) => !alreadySent.has(a.dedupeKey));
-  const skippedDuplicates = normalized.length - freshAlerts.length;
+  const normalized = deduplicateAlerts(rawAlerts);
+  const eligibleAlerts = [];
+  for (const alert of normalized) {
+    const tier = classifyAlertTier(alert);
+    if (!tier) continue; // Only ORANGE and RED alerts are pushed.
+    const expiresAt = resolveAlertExpiryIso(alert, nowMs);
+    if (Date.parse(expiresAt) <= nowMs) continue; // Skip already-expired alerts.
+    eligibleAlerts.push({ ...alert, tier, expiresAt });
+  }
 
-  if (freshAlerts.length === 0) {
+  const filteredOutNonDanger = normalized.length - eligibleAlerts.length;
+  if (eligibleAlerts.length === 0) {
     return {
       fetchedAlerts: normalized.length,
-      newAlerts: 0,
-      skippedDuplicates,
+      eligibleAlerts: 0,
+      filteredOutNonDanger,
       subscriberCount: 0,
       sentCount: 0,
+      escalatedCount: 0,
+      skippedDuplicates: 0,
       removedExpiredCount: 0,
       failedCount: 0,
+      deferredForRetryCount: 0,
     };
   }
 
   const subscriptions = await store.listSubscriptions();
   if (subscriptions.length === 0) {
-    // Do NOT mark alerts as dispatched before any subscriber exists? Actually marking them
-    // prevents flooding brand-new subscribers with days-old alerts on their first check.
-    await store.markAlertsDispatched(freshAlerts);
     return {
       fetchedAlerts: normalized.length,
-      newAlerts: freshAlerts.length,
-      skippedDuplicates,
+      eligibleAlerts: eligibleAlerts.length,
+      filteredOutNonDanger,
       subscriberCount: 0,
       sentCount: 0,
+      escalatedCount: 0,
+      skippedDuplicates: 0,
       removedExpiredCount: 0,
       failedCount: 0,
+      deferredForRetryCount: 0,
     };
   }
+
+  const alertIds = eligibleAlerts.map((a) => a.dedupeKey);
+  const priorDeliveries = await store.listDeliveriesForAlerts(alertIds);
 
   pushClient.setVapidDetails(
     vapidConfig.subject,
@@ -100,18 +109,33 @@ export async function dispatchNewAlertsToWebPush({
   );
 
   const expiredEndpoints = new Set();
-  const alertsToMark = [];
+  const deliveriesToRecord = [];
   let sentCount = 0;
+  let escalatedCount = 0;
+  let skippedDuplicates = 0;
   let failedCount = 0;
   let deferredForRetryCount = 0;
 
-  for (const alert of freshAlerts) {
-    const payload = buildNotificationPayload(alert);
-    let alertHadTransientFailure = false;
+  for (const alert of eligibleAlerts) {
+    const payload = buildNotificationPayload(alert, alert.tier);
+    const newRank = TIER_RANK[alert.tier] ?? 0;
 
     for (const sub of subscriptions) {
       if (expiredEndpoints.has(sub.endpoint)) continue;
-      if (!matchesSubscriberDistrict(alert, sub.district)) continue;
+      if (!matchAlertToSubscriber({ alert, subscriber: sub, censusDistricts })) {
+        continue;
+      }
+
+      const key = `${sub.endpoint}::${alert.dedupeKey}`;
+      const previousTier = priorDeliveries.get(key) ?? null;
+      const previousRank = previousTier ? (TIER_RANK[previousTier] ?? 0) : 0;
+
+      if (previousRank >= newRank) {
+        skippedDuplicates += 1;
+        continue;
+      }
+
+      const isEscalation = previousTier === "ORANGE" && alert.tier === "RED";
 
       try {
         await pushClient.sendNotification(
@@ -119,21 +143,23 @@ export async function dispatchNewAlertsToWebPush({
           payload
         );
         sentCount += 1;
+        if (isEscalation) escalatedCount += 1;
+        deliveriesToRecord.push({
+          endpoint: sub.endpoint,
+          alertId: alert.dedupeKey,
+          tier: alert.tier,
+          expiresAt: alert.expiresAt,
+        });
+        priorDeliveries.set(key, alert.tier);
       } catch (err) {
         if (isExpiredSubscriptionError(err)) {
           expiredEndpoints.add(sub.endpoint);
         } else {
+          // Transient error: do NOT record delivery so this user is retried next run.
           failedCount += 1;
-          alertHadTransientFailure = true;
+          deferredForRetryCount += 1;
         }
       }
-    }
-
-    if (alertHadTransientFailure) {
-      // Do NOT mark this alert as dispatched so the next scheduled run retries it.
-      deferredForRetryCount += 1;
-    } else {
-      alertsToMark.push(alert);
     }
   }
 
@@ -147,16 +173,21 @@ export async function dispatchNewAlertsToWebPush({
     }
   }
 
-  if (alertsToMark.length > 0) {
-    await store.markAlertsDispatched(alertsToMark);
+  const validDeliveries = deliveriesToRecord.filter(
+    (d) => !expiredEndpoints.has(d.endpoint)
+  );
+  if (validDeliveries.length > 0) {
+    await store.recordUserDeliveries(validDeliveries);
   }
 
   return {
     fetchedAlerts: normalized.length,
-    newAlerts: freshAlerts.length,
-    skippedDuplicates,
+    eligibleAlerts: eligibleAlerts.length,
+    filteredOutNonDanger,
     subscriberCount: subscriptions.length,
     sentCount,
+    escalatedCount,
+    skippedDuplicates,
     removedExpiredCount,
     failedCount,
     deferredForRetryCount,

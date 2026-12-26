@@ -69,13 +69,13 @@ export function createHazardRouter({
         source: "openstreetmap-nominatim",
         feature,
       });
-    } catch (err) {
+    } catch {
       if (boundaryCache.feature) {
         return res.json({
           status: "unavailable",
           fetchedAt: boundaryCache.fetchedAt,
           source: "openstreetmap-nominatim",
-          error: err instanceof Error ? err.message : "data unavailable",
+          error: "boundary lookup unavailable",
           feature: boundaryCache.feature,
         });
       }
@@ -83,7 +83,7 @@ export function createHazardRouter({
         status: "unavailable",
         fetchedAt: null,
         source: "openstreetmap-nominatim",
-        error: err instanceof Error ? err.message : "data unavailable",
+        error: "boundary lookup unavailable",
         feature: null,
       });
     }

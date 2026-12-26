@@ -3,6 +3,7 @@
 // Never sends synthetic alerts or accepts fake SOS coordinates.
 
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { sourceRegistry, getCachedSource } from "../config/source-registry.js";
 import { runHazardAgent } from "../agents/hazardAgent.js";
 import { runAlertAgent } from "../agents/alertAgent.js";
@@ -25,11 +26,35 @@ export function createAlertsRouter({
   getCapEntry = () => getCachedSource(sourceRegistry.imdCapAlerts.id),
   notificationService = createNotificationService(),
   stepDeg = 0.25,
+  enableRateLimit = true,
 } = {}) {
   const router = Router();
   let previousZones = null;
 
-  router.get("/", async (req, res) => {
+  const alertsReadLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many alert requests. Please wait a moment." },
+  });
+  const devicesLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many device registration requests. Please wait a moment." },
+  });
+  // Generous limit so panicked users retrying SOS are never blocked, while stopping automated floods.
+  const sosLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 30,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many SOS requests. If this is an emergency, call 112 immediately." },
+  });
+
+  router.get("/", ...(enableRateLimit ? [alertsReadLimiter] : []), async (req, res) => {
     const district =
       typeof req.query.district === "string" && req.query.district.trim() !== ""
         ? req.query.district.trim()
@@ -92,10 +117,13 @@ export function createAlertsRouter({
     return res.json(payload);
   });
 
-  router.post("/devices", (req, res) => {
+  router.post("/devices", ...(enableRateLimit ? [devicesLimiter] : []), (req, res) => {
     const { token, district, latitude, longitude } = req.body || {};
-    if (typeof token !== "string" || token.trim() === "") {
+    if (typeof token !== "string" || token.trim() === "" || token.length > 512) {
       return res.status(400).json({ error: "A valid FCM device token is required." });
+    }
+    if (district !== undefined && district !== null && (typeof district !== "string" || district.length > 80)) {
+      return res.status(400).json({ error: "district must be a string up to 80 characters." });
     }
     if (latitude !== undefined && latitude !== null && !isValidLat(latitude)) {
       return res.status(400).json({ error: "latitude must be a valid number between -90 and 90." });
@@ -123,12 +151,18 @@ export function createAlertsRouter({
     });
   });
 
-  router.post("/sos", async (req, res) => {
+  router.post("/sos", ...(enableRateLimit ? [sosLimiter] : []), async (req, res) => {
     const { latitude, longitude, accuracy, district, note } = req.body || {};
     if (!isValidLat(latitude) || !isValidLon(longitude)) {
       return res.status(400).json({
         error: "Valid finite latitude (-90..90) and longitude (-180..180) are required for SOS.",
       });
+    }
+    if (district !== undefined && district !== null && (typeof district !== "string" || district.length > 80)) {
+      return res.status(400).json({ error: "district must be a string up to 80 characters." });
+    }
+    if (note !== undefined && note !== null && (typeof note !== "string" || note.length > 500)) {
+      return res.status(400).json({ error: "note must be a string up to 500 characters." });
     }
 
     const { event, pushStatus } = await notificationService.recordSosEvent({
