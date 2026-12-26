@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.teamvyra.alertx",
+        "sha256_cert_fingerprints": ["63:E8:C8:72:2D:D1:8F:5E:1A:B0:B9:F4:1E:45:5B:26:17:36:61:51:CC:06:92:AF:D0:01:27:14:67:D7:FA:8F"]
+      }
+    }]
