@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 export const AI_WELCOME_NOTE =
-  "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In an emergency, call 112.";
+  "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In any emergency, call 112.";
 
 export const AI_MENU_COMMANDS = Object.freeze([
   { id: "find_shelter", label: "Find nearest shelter", Icon: MapPin },

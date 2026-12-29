@@ -446,7 +446,7 @@ export async function planAssistantResponse({
   // R2: Empty or greeting
   if (parsed.intent === INTENTS.GREETING) {
     replyParts.push(
-      "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In an emergency, call 112."
+      "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In any emergency, call 112."
     );
     if (hasSpecialNeeds) {
       replyParts.push(warnings[warnings.length - 1]);
@@ -456,13 +456,13 @@ export async function planAssistantResponse({
 
   if (parsed.intent === INTENTS.THANKS) {
     replyParts.push(
-      "You're welcome. Tap Menu anytime for shelters, routes, or hazard checks. In an emergency, call 112."
+      "You're welcome. Tap Menu anytime for shelters, routes, or hazard checks. In any emergency, call 112."
     );
     return baseResponse();
   }
 
   if (parsed.intent === INTENTS.BYE) {
-    replyParts.push("Take care and follow official alerts. In an emergency, call 112.");
+    replyParts.push("Take care and follow official alerts. In any emergency, call 112.");
     return baseResponse();
   }
 

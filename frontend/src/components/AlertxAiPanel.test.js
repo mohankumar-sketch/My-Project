@@ -11,10 +11,10 @@ describe("AlertxAiPanel menu & welcome note", () => {
     const html = renderToStaticMarkup(createElement(AlertxAiPanel, {}));
 
     expect(html).toContain(
-      "Hi, I&#x27;m AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In an emergency, call 112."
+      "Hi, I&#x27;m AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In any emergency, call 112."
     );
     expect(AI_WELCOME_NOTE).toBe(
-      "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In an emergency, call 112."
+      "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In any emergency, call 112."
     );
     expect(html).not.toContain("ds-ai-quick-row");
     expect(html).not.toContain("ds-ai-quick-btn");
