@@ -5,12 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no, viewport-fit=cover" />
     <title>ALERTX Windy Map</title>
     <style>
-      :root {
-        --ax-bottom-panel-h: 184px;
-        --ax-row2-3-h: 118px;
-        --ax-safe-top: env(safe-area-inset-top, 0px);
-        --ax-safe-bottom: env(safe-area-inset-bottom, 0px);
-      }
       html, body, #windy {
         margin: 0;
         padding: 0;
@@ -20,6 +14,8 @@
         background: #0f172a;
         font-family: system-ui, -apple-system, sans-serif;
       }
+      /* Keep Windy's native timeline, legend (with colours & units), logo, zoom and controls
+         in their default places with default styles. Only style our custom marker dots. */
       .ax-user-dot {
         width: 14px;
         height: 14px;
@@ -39,155 +35,6 @@
       .ax-shelter-pin--red {
         background: #dc2626;
         opacity: 0.7;
-      }
-
-      /* 2. Right side stack below ALERTX pill bar + map layers button (top+74px, 44px tall, 10px gap) */
-      #windy #mobile-ovr-select,
-      #windy #open-menu {
-        position: fixed !important;
-        top: calc(var(--ax-safe-top) + 128px) !important;
-        right: 12px !important;
-        bottom: auto !important;
-        left: auto !important;
-        width: 44px !important;
-        height: 44px !important;
-        min-width: 44px !important;
-        min-height: 44px !important;
-        box-sizing: border-box !important;
-        border-radius: 9999px !important;
-        background: rgba(255, 255, 255, 0.78) !important;
-        backdrop-filter: blur(20px) saturate(180%) !important;
-        -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-        border: 1px solid rgba(255, 255, 255, 0.85) !important;
-        box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16) !important;
-        color: #0f172a !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        z-index: 500 !important;
-        padding: 0 !important;
-      }
-
-      /* Hide + / - zoom buttons in mobile viewer (pinch-to-zoom & double-tap remain active) */
-      #windy #embed-zoom,
-      #windy .leaflet-control-zoom {
-        display: none !important;
-      }
-
-      /* Frosted glass backdrop rendered INSIDE the iframe strictly BEHIND Rows 1-3 so
-         Windy's Play button, timeline scrubber, and legend stay 100% crisp & clickable! */
-      body::after {
-        content: "";
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        height: calc(var(--ax-safe-bottom) + var(--ax-bottom-panel-h));
-        border-radius: 22px 22px 0 0;
-        background: rgba(255, 255, 255, 0.84);
-        backdrop-filter: blur(20px) saturate(180%);
-        -webkit-backdrop-filter: blur(20px) saturate(180%);
-        border-top: 1px solid rgba(255, 255, 255, 0.9);
-        box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.16);
-        pointer-events: none;
-        z-index: 460;
-      }
-
-      /* 4. Bottom panel rows (never overlap):
-         Row 1 (rendered by parent React overlay): Wind / Temp / Pressure, centred
-         Row 2: Play button + full-width timeline with date and time
-         Row 3: Windy colour legend with its unit (space on right for info button) */
-      #windy #bottom {
-        position: fixed !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: calc(var(--ax-safe-bottom) + 56px) !important;
-        width: 100% !important;
-        min-height: 52px !important;
-        padding: 4px 12px 6px !important;
-        box-sizing: border-box !important;
-        background: transparent !important;
-        z-index: 480 !important;
-        display: flex !important;
-        align-items: center !important;
-        gap: 8px !important;
-      }
-      #windy #progress-bar {
-        position: relative !important;
-        flex: 1 1 auto !important;
-        width: 100% !important;
-        left: auto !important;
-        right: auto !important;
-        bottom: auto !important;
-        overflow: visible !important;
-        background: transparent !important;
-      }
-      #windy #playpause {
-        width: 44px !important;
-        height: 44px !important;
-        min-width: 44px !important;
-        min-height: 44px !important;
-        box-sizing: border-box !important;
-        border-radius: 9999px !important;
-        background: rgba(255, 255, 255, 0.86) !important;
-        color: #0f172a !important;
-        border: 1px solid rgba(15, 23, 42, 0.14) !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        margin: 0 !important;
-        flex-shrink: 0 !important;
-      }
-
-      /* Row 3: Windy colour legend + unit, leaving 60px on right for ALERTX (i) button */
-      #windy #legend-mobile,
-      #windy #legend {
-        position: fixed !important;
-        left: 12px !important;
-        right: 64px !important;
-        bottom: calc(var(--ax-safe-bottom) + 10px) !important;
-        top: auto !important;
-        width: auto !important;
-        min-height: 36px !important;
-        margin: 0 !important;
-        padding: 4px 10px !important;
-        border-radius: 9999px !important;
-        background: rgba(255, 255, 255, 0.84) !important;
-        color: #0f172a !important;
-        z-index: 480 !important;
-        display: flex !important;
-        align-items: center !important;
-        box-sizing: border-box !important;
-      }
-
-      /* 5. Keep Windy logo & attribution ALWAYS unobstructed (top-left below pill bar) */
-      #windy #logo-wrapper {
-        position: fixed !important;
-        top: calc(var(--ax-safe-top) + 84px) !important;
-        left: 12px !important;
-        right: auto !important;
-        bottom: auto !important;
-        z-index: 480 !important;
-        display: block !important;
-        opacity: 1 !important;
-        visibility: visible !important;
-        background: rgba(15, 23, 42, 0.42) !important;
-        padding: 3px 9px !important;
-        border-radius: 9999px !important;
-      }
-
-      /* Ensure Windy's native attribution link stays visible right under the Windy logo */
-      #windy .leaflet-control-attribution {
-        position: fixed !important;
-        top: calc(var(--ax-safe-top) + 114px) !important;
-        left: 12px !important;
-        right: auto !important;
-        bottom: auto !important;
-        background: rgba(255, 255, 255, 0.78) !important;
-        border-radius: 9999px !important;
-        padding: 2px 8px !important;
-        font-size: 10px !important;
-        z-index: 475 !important;
       }
     </style>
   </head>
@@ -246,6 +93,37 @@
             });
           } catch (e) {
             return [];
+          }
+        }
+
+        function closeSideMenus(api) {
+          try {
+            if (api && api.broadcast && typeof api.broadcast.emit === "function") {
+              api.broadcast.emit("rqstClose", "menu");
+              api.broadcast.emit("rqstClose", "rhpane");
+              api.broadcast.emit("rqstClose", "picker");
+            }
+          } catch (e) {
+            // ignore
+          }
+          try {
+            // Also collapse Windy's mobile menu drawer if opened by default at init.
+            var body = document.body;
+            if (body && body.classList) {
+              body.classList.remove("onmenu", "menu-open");
+            }
+          } catch (e) {
+            // ignore
+          }
+        }
+
+        function invalidateMap() {
+          try {
+            if (windyApi && windyApi.map && typeof windyApi.map.invalidateSize === "function") {
+              windyApi.map.invalidateSize({ animate: false });
+            }
+          } catch (e) {
+            // ignore
           }
         }
 
@@ -372,6 +250,8 @@
                 lon: typeof payload.lon === "number" ? payload.lon : 80.6,
                 zoom: typeof payload.zoom === "number" ? payload.zoom : 7,
                 overlay: payload.overlay || "wind",
+                // Keep Windy's right-hand menu collapsed by default.
+                menu: false,
               };
 
               window.windyInit(options, function (api) {
@@ -383,6 +263,12 @@
                 var currentOverlay = store && typeof store.get === "function"
                   ? store.get("overlay")
                   : options.overlay;
+
+                closeSideMenus(api);
+                setTimeout(function () {
+                  closeSideMenus(api);
+                  invalidateMap();
+                }, 150);
 
                 renderMarkers(payload.userPosition, payload.shelters);
 
@@ -444,9 +330,13 @@
             }
           } else if (data.type === "windy:updateMarkers") {
             renderMarkers(data.userPosition, data.shelters);
+          } else if (data.type === "windy:invalidate") {
+            closeSideMenus(windyApi);
+            invalidateMap();
           }
         });
 
+        window.addEventListener("resize", invalidateMap);
         post({ type: "windy:frameReady" });
       })();
     </script>

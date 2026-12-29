@@ -301,11 +301,14 @@ describe("shelter_map helpers", () => {
     expect(esriAttrib).toContain("Esri");
     expect(esriAttrib).toContain("Maxar");
 
-    // Windy map type, overlay filtering, error messages, and attribution.
+    // Windy map type is selectable, never persisted as startup type, and falls back to Standard.
     expect(MAP_TYPES.windy.label).toBe("Windy");
     expect(normalizeMapType("windy")).toBe("windy");
+    saveMapType("satellite", storage);
     saveMapType("windy", storage);
-    expect(loadSavedMapType(storage)).toBe("windy");
+    expect(storage.getItem(MAP_TYPE_STORAGE_KEY)).toBe("satellite");
+    storage.setItem(MAP_TYPE_STORAGE_KEY, "windy");
+    expect(loadSavedMapType(storage)).toBe("standard");
     expect(filterSupportedWindyOverlays(["wind", "temp", "clouds", "pressure"])).toEqual([
       "wind",
       "temp",

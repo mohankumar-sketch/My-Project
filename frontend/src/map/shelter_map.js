@@ -59,7 +59,9 @@ export function loadSavedMapType(customStorage) {
   }
   if (!storage) return "standard";
   try {
-    return normalizeMapType(storage.getItem(MAP_TYPE_STORAGE_KEY));
+    // Always open in Standard instead of restoring Windy automatically on startup.
+    const saved = storage.getItem(MAP_TYPE_STORAGE_KEY);
+    return saved === "satellite" ? "satellite" : "standard";
   } catch {
     return "standard";
   }
@@ -67,6 +69,8 @@ export function loadSavedMapType(customStorage) {
 
 export function saveMapType(typeId, customStorage) {
   const clean = normalizeMapType(typeId);
+  // Never remember Windy as the saved startup map type.
+  if (clean === "windy") return;
   let storage = customStorage;
   if (storage === undefined) {
     try {

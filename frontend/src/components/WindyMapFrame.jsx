@@ -37,6 +37,7 @@ export default function WindyMapFrame({
   initialView = { lat: 16.5, lon: 80.6, zoom: 7 },
   userPosition = null,
   shelters = [],
+  onReady,
   onViewChange,
   onError,
 }) {
@@ -44,9 +45,13 @@ export default function WindyMapFrame({
   const readyRef = useRef(false);
   const erroredRef = useRef(false);
   const initialSentRef = useRef(false);
+  const startTimeRef = useRef(
+    typeof performance !== "undefined" ? performance.now() : Date.now()
+  );
   const viewRef = useRef(initialView);
   const userRef = useRef(userPosition);
   const sheltersRef = useRef(shelters);
+  const onReadyRef = useRef(onReady);
   const onErrorRef = useRef(onError);
   const onViewChangeRef = useRef(onViewChange);
 
@@ -61,6 +66,10 @@ export default function WindyMapFrame({
   useEffect(() => {
     sheltersRef.current = shelters;
   }, [shelters]);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
 
   useEffect(() => {
     onErrorRef.current = onError;
@@ -84,6 +93,8 @@ export default function WindyMapFrame({
       return undefined;
     }
 
+    startTimeRef.current =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
     const origin =
       typeof window !== "undefined" ? window.location.origin : "";
     const timer = window.setTimeout(() => {
@@ -118,6 +129,13 @@ export default function WindyMapFrame({
         readyRef.current = true;
         window.clearTimeout(timer);
         setLoading(false);
+
+        const now =
+          typeof performance !== "undefined" ? performance.now() : Date.now();
+        const loadMs = Math.max(0, Math.round(now - startTimeRef.current));
+        console.info(`[Windy] ready in ${loadMs} ms`);
+        onReadyRef.current?.({ loadMs });
+
         const filtered = filterSupportedWindyOverlays(data.allowedOverlays);
         setAllowedOverlays(filtered);
         if (typeof data.overlay === "string") {
@@ -134,6 +152,14 @@ export default function WindyMapFrame({
             zoom: data.zoom,
           });
         }
+
+        // Redraw map tiles once the iframe becomes visible.
+        window.requestAnimationFrame(() => {
+          win?.postMessage({ type: "windy:invalidate" }, origin || "*");
+          window.setTimeout(() => {
+            win?.postMessage({ type: "windy:invalidate" }, origin || "*");
+          }, 250);
+        });
       } else if (data.type === "windy:move") {
         if (
           typeof data.lat === "number" &&
@@ -194,18 +220,23 @@ export default function WindyMapFrame({
   }
 
   return (
-    <div className="ds-windy-container" aria-label="Windy weather forecast map">
+    <div
+      className={`ds-windy-container ${loading ? "ds-windy-container--loading" : ""}`}
+      aria-label="Windy weather forecast map"
+    >
+      {/* Keep full size while opacity: 0 so Leaflet 1.4.0 measures real dimensions,
+          leaving Standard map visible underneath until Windy finishes loading. */}
       <iframe
         ref={iframeRef}
         src="/windy-map.html"
         title="Windy Map Forecast"
-        className="ds-windy-iframe"
+        className={`ds-windy-iframe ${loading ? "ds-windy-iframe--hidden" : ""}`}
         sandbox="allow-scripts allow-same-origin allow-popups"
         referrerPolicy="strict-origin-when-cross-origin"
       />
 
       {loading && (
-        <div className="ds-windy-loading" role="status">
+        <div className="ds-windy-loading" role="status" aria-live="polite">
           <Loader2 size={16} strokeWidth={2.2} className="ds-spin" aria-hidden="true" />
           <span>Loading Windy forecast…</span>
         </div>
@@ -213,29 +244,24 @@ export default function WindyMapFrame({
 
       {!loading && allowedOverlays.length > 0 && (
         <div
-          className="ds-windy-bottom-glass"
-          aria-label="Windy controls panel"
+          className="ds-windy-overlay-bar"
+          role="radiogroup"
+          aria-label="Windy weather overlays"
         >
-          <div
-            className="ds-windy-overlay-bar"
-            role="radiogroup"
-            aria-label="Windy weather overlays"
-          >
-            {allowedOverlays.map((ov) => (
-              <button
-                key={ov}
-                type="button"
-                role="radio"
-                aria-checked={activeOverlay === ov}
-                className={`ds-windy-overlay-chip ${
-                  activeOverlay === ov ? "active" : ""
-                }`}
-                onClick={() => handleSelectOverlay(ov)}
-              >
-                {WINDY_OVERLAY_LABELS[ov] || ov}
-              </button>
-            ))}
-          </div>
+          {allowedOverlays.map((ov) => (
+            <button
+              key={ov}
+              type="button"
+              role="radio"
+              aria-checked={activeOverlay === ov}
+              className={`ds-windy-overlay-chip ${
+                activeOverlay === ov ? "active" : ""
+              }`}
+              onClick={() => handleSelectOverlay(ov)}
+            >
+              {WINDY_OVERLAY_LABELS[ov] || ov}
+            </button>
+          ))}
         </div>
       )}
     </div>

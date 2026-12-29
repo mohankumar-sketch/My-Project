@@ -15,7 +15,6 @@ import MapAttribution from "../components/MapAttribution.jsx";
 import WindyMapFrame from "../components/WindyMapFrame.jsx";
 import {
   createShelterMap,
-  loadSavedMapType,
   normalizeMapType,
   saveMapType,
 } from "../map/shelter_map.js";
@@ -364,13 +363,8 @@ export default function MapPage({
   const [routeNotice, setRouteNotice] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
   const [mapRuntimeError, setMapRuntimeError] = useState(false);
-  const [mapType, setMapType] = useState(() => {
-    const saved = loadSavedMapType();
-    if (saved === "windy" && !String(import.meta.env.VITE_WINDY_MAP_KEY || "").trim()) {
-      return "standard";
-    }
-    return saved;
-  });
+  // Always open in Standard on startup; never auto-restore Windy.
+  const [mapType, setMapType] = useState("standard");
   const mapTypeRef = useRef(mapType);
   const windyApiKey = String(import.meta.env.VITE_WINDY_MAP_KEY || "").trim();
   const [windyInitialView, setWindyInitialView] = useState({
@@ -406,6 +400,7 @@ export default function MapPage({
           );
           return;
         }
+        // Never persist Windy as startup map type.
         const currentView =
           mapCtrlRef.current?.getView?.() ||
           (livePosition
@@ -414,7 +409,6 @@ export default function MapPage({
         windyLastViewRef.current = currentView;
         setWindyInitialView(currentView);
         setMapType("windy");
-        saveMapType("windy");
         return;
       }
 
