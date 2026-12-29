@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
-
-export const WINDY_OVERLAY_LABELS = Object.freeze({
-  wind: "Wind",
-  rain: "Rain",
-  temp: "Temp",
-  pressure: "Pressure",
-});
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Layers, Loader2 } from "lucide-react";
+import WindyLayersDrawer from "./WindyLayersDrawer.jsx";
 
 export function filterSupportedWindyOverlays(allowed = []) {
   if (!Array.isArray(allowed)) return [];
-  const order = ["wind", "rain", "temp", "pressure"];
-  return order.filter((name) => allowed.includes(name));
+  const seen = new Set();
+  const out = [];
+  for (const name of allowed) {
+    if (typeof name === "string" && name.trim() !== "" && !seen.has(name)) {
+      seen.add(name);
+      out.push(name);
+    }
+  }
+  return out;
 }
 
 export function getWindyErrorMessage(reason) {
@@ -37,6 +38,8 @@ export default function WindyMapFrame({
   initialView = { lat: 16.5, lon: 80.6, zoom: 7 },
   userPosition = null,
   shelters = [],
+  layersOpen = false,
+  onLayersOpenChange,
   onReady,
   onViewChange,
   onError,
@@ -54,6 +57,7 @@ export default function WindyMapFrame({
   const onReadyRef = useRef(onReady);
   const onErrorRef = useRef(onError);
   const onViewChangeRef = useRef(onViewChange);
+  const onLayersOpenChangeRef = useRef(onLayersOpenChange);
 
   const [loading, setLoading] = useState(true);
   const [allowedOverlays, setAllowedOverlays] = useState([]);
@@ -79,12 +83,17 @@ export default function WindyMapFrame({
     onViewChangeRef.current = onViewChange;
   }, [onViewChange]);
 
-  function reportError(reason, detail = "") {
+  useEffect(() => {
+    onLayersOpenChangeRef.current = onLayersOpenChange;
+  }, [onLayersOpenChange]);
+
+  const reportError = useCallback((reason, detail = "") => {
     if (erroredRef.current) return;
     erroredRef.current = true;
     setLoading(false);
+    onLayersOpenChangeRef.current?.(false);
     onErrorRef.current?.(getWindyErrorMessage(reason), reason, detail);
-  }
+  }, []);
 
   useEffect(() => {
     const cleanKey = String(apiKey || "").trim();
@@ -187,7 +196,7 @@ export default function WindyMapFrame({
       window.clearTimeout(timer);
       window.removeEventListener("message", handleMessage);
     };
-  }, [apiKey]);
+  }, [apiKey, reportError]);
 
   // Keep user location & shelters synced without reloading the iframe.
   useEffect(() => {
@@ -221,7 +230,7 @@ export default function WindyMapFrame({
 
   return (
     <div
-      className={`ds-windy-container ${loading ? "ds-windy-container--loading" : ""}`}
+      className={`ds-windy-container ${loading ? "ds-windy-container--loading" : ""} ${layersOpen ? "ds-windy-container--drawer-open" : ""}`}
       aria-label="Windy weather forecast map"
     >
       {/* Keep full size while opacity: 0 so Leaflet 1.4.0 measures real dimensions,
@@ -242,28 +251,28 @@ export default function WindyMapFrame({
         </div>
       )}
 
-      {!loading && allowedOverlays.length > 0 && (
-        <div
-          className="ds-windy-overlay-bar"
-          role="radiogroup"
-          aria-label="Windy weather overlays"
+      {!loading && (
+        <button
+          type="button"
+          className={`ds-windy-layers-btn ${layersOpen ? "active" : ""}`}
+          aria-label="Weather layers"
+          aria-haspopup="dialog"
+          aria-expanded={layersOpen}
+          onClick={() => onLayersOpenChange?.(!layersOpen)}
         >
-          {allowedOverlays.map((ov) => (
-            <button
-              key={ov}
-              type="button"
-              role="radio"
-              aria-checked={activeOverlay === ov}
-              className={`ds-windy-overlay-chip ${
-                activeOverlay === ov ? "active" : ""
-              }`}
-              onClick={() => handleSelectOverlay(ov)}
-            >
-              {WINDY_OVERLAY_LABELS[ov] || ov}
-            </button>
-          ))}
-        </div>
+          <Layers size={18} strokeWidth={2} aria-hidden="true" />
+          <span>Weather layers</span>
+        </button>
       )}
+
+      <WindyLayersDrawer
+        open={layersOpen}
+        loading={loading}
+        allowedOverlays={allowedOverlays}
+        activeOverlay={activeOverlay}
+        onSelectOverlay={handleSelectOverlay}
+        onClose={() => onLayersOpenChange?.(false)}
+      />
     </div>
   );
 }

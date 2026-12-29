@@ -31,6 +31,9 @@ import {
   filterSupportedWindyOverlays,
   getWindyErrorMessage,
 } from "../components/WindyMapFrame.jsx";
+import WindyLayersDrawer, {
+  partitionWindyLayers,
+} from "../components/WindyLayersDrawer.jsx";
 
 describe("shelter_map helpers", () => {
   it("shows verification badge, Unknown capacity, and status unconfirmed note for unverified shelters", () => {
@@ -312,14 +315,47 @@ describe("shelter_map helpers", () => {
     expect(filterSupportedWindyOverlays(["wind", "temp", "clouds", "pressure"])).toEqual([
       "wind",
       "temp",
+      "clouds",
       "pressure",
     ]);
-    expect(filterSupportedWindyOverlays(["wind", "rain", "temp", "pressure"])).toEqual([
+    expect(filterSupportedWindyOverlays(["wind", "rain", "temp", "pressure", "wind"])).toEqual([
       "wind",
       "rain",
       "temp",
       "pressure",
     ]);
+
+    const { available, unavailable } = partitionWindyLayers([
+      "wind",
+      "temp",
+      "pressure",
+      "customOverlay",
+    ]);
+    expect(available.map((l) => l.id)).toEqual([
+      "wind",
+      "temp",
+      "pressure",
+      "customOverlay",
+    ]);
+    expect(available.find((l) => l.id === "customOverlay")?.label).toBe("Custom Overlay");
+    expect(unavailable.map((l) => l.id)).toContain("clouds");
+    expect(unavailable.map((l) => l.id)).toContain("waves");
+
+    const drawerHtml = renderToStaticMarkup(
+      createElement(WindyLayersDrawer, {
+        open: true,
+        allowedOverlays: ["wind", "temp", "pressure"],
+        activeOverlay: "wind",
+      })
+    );
+    expect(drawerHtml).toContain('aria-label="Close weather layers"');
+    expect(drawerHtml).toContain("ds-windy-layer-thumb");
+    expect(drawerHtml).toContain("Not available on this key");
+    expect(drawerHtml).toContain("Clouds");
+    expect(drawerHtml).toContain("Waves");
+    expect(drawerHtml).toContain("More on Windy.com");
+    expect(drawerHtml).toContain('target="_blank"');
+    expect(drawerHtml).toContain('rel="noopener noreferrer"');
     expect(getWindyErrorMessage("missing_key")).toContain("Standard");
     expect(getWindyErrorMessage("unauthorized_key")).toContain("rejected");
     expect(getWindyErrorMessage("timeout")).toContain("timed out");

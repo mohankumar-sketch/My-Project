@@ -11,7 +11,6 @@ import SelectedShelterCard from "../components/SelectedShelterCard.jsx";
 import AlertxAiPanel from "../components/AlertxAiPanel.jsx";
 import AccountPanel from "../components/AccountPanel.jsx";
 import MapErrorBoundary, { MapErrorFallback } from "../components/MapErrorBoundary.jsx";
-import MapAttribution from "../components/MapAttribution.jsx";
 import WindyMapFrame from "../components/WindyMapFrame.jsx";
 import {
   createShelterMap,
@@ -356,7 +355,6 @@ export default function MapPage({
   });
   const [highlightedShelterKey, setHighlightedShelterKey] = useState(null);
   const [shelterGeoMap, setShelterGeoMap] = useState({});
-  const [attributionOpen, setAttributionOpen] = useState(false);
   const [routeInfo, setRouteInfo] = useState(null);
   const [routeBarVisible, setRouteBarVisible] = useState(false);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -372,6 +370,7 @@ export default function MapPage({
     lon: 80.6,
     zoom: 7,
   });
+  const [windyLayersOpen, setWindyLayersOpen] = useState(false);
   const windyLastViewRef = useRef(null);
 
   useEffect(() => {
@@ -414,6 +413,7 @@ export default function MapPage({
 
       // Leaving Windy: restore exact centre & zoom onto the main Leaflet map.
       const savedView = prevType === "windy" ? windyLastViewRef.current : null;
+      setWindyLayersOpen(false);
       setMapType(clean);
       saveMapType(clean);
       mapCtrlRef.current?.setMapType(clean);
@@ -427,6 +427,7 @@ export default function MapPage({
   const handleWindyError = useCallback(
     (message) => {
       const savedView = windyLastViewRef.current;
+      setWindyLayersOpen(false);
       setMapType("standard");
       saveMapType("standard");
       mapCtrlRef.current?.setMapType("standard");
@@ -822,8 +823,8 @@ export default function MapPage({
   useEffect(() => {
     if (typeof registerBackHandler !== "function") return undefined;
     registerBackHandler(() => {
-      if (attributionOpen) {
-        setAttributionOpen(false);
+      if (windyLayersOpen) {
+        setWindyLayersOpen(false);
         return true;
       }
       if (searchOpen) {
@@ -864,7 +865,7 @@ export default function MapPage({
     return () => registerBackHandler(null);
   }, [
     registerBackHandler,
-    attributionOpen,
+    windyLayersOpen,
     searchOpen,
     searchClient,
     showAlerts,
@@ -2437,8 +2438,10 @@ export default function MapPage({
     ? "Press Enter or Go to search places."
     : null;
 
+  const isWindy = mapType === "windy";
+
   return (
-    <main className={`map-screen map-screen--fullbleed ${mapType === "windy" ? "map-mode--windy" : ""}`}>
+    <main className={`map-screen map-screen--fullbleed ${isWindy ? "map-mode--windy" : ""}`}>
       <div className="map-container map-container--fullbleed">
         <MapErrorBoundary onRetry={() => setMapRuntimeError(false)}>
           <div ref={mapContainerRef} className="map-canvas" />
@@ -2457,12 +2460,14 @@ export default function MapPage({
           )}
         </MapErrorBoundary>
 
-        {mapType === "windy" && windyApiKey && (
+        {isWindy && windyApiKey && (
           <WindyMapFrame
             apiKey={windyApiKey}
             initialView={windyInitialView}
             userPosition={livePosition}
             shelters={windyShelters}
+            layersOpen={windyLayersOpen}
+            onLayersOpenChange={setWindyLayersOpen}
             onViewChange={(view) => {
               windyLastViewRef.current = view;
             }}
@@ -2535,7 +2540,7 @@ export default function MapPage({
             </div>
           )}
 
-          {!isOnline && (
+          {!isWindy && !isOnline && (
             <div
               className="alert-box ds-banner-dismissible ds-popup-tone--warning"
               role="status"
@@ -2551,7 +2556,7 @@ export default function MapPage({
             </div>
           )}
 
-          {!livePosition && !manualDistrict && !dismissedLocationNotice && (
+          {!isWindy && !livePosition && !manualDistrict && !dismissedLocationNotice && (
             <div
               className="alert-box ds-banner-dismissible ds-popup-tone--warning"
               role="status"
@@ -2571,7 +2576,8 @@ export default function MapPage({
             </div>
           )}
 
-          {effectiveNearbyLocation &&
+          {!isWindy &&
+            effectiveNearbyLocation &&
             visibleMapShelters.length === 0 &&
             !dismissedNoSheltersNotice && (
               <div
@@ -2592,7 +2598,8 @@ export default function MapPage({
               </div>
             )}
 
-          {isOnline &&
+          {!isWindy &&
+            isOnline &&
             telemetryUnavailable &&
             dismissedTelemetryKey !==
               String(hazardState.cachedAt ?? hazardState.data?.lastFetchedAt ?? "none") && (
@@ -2624,7 +2631,7 @@ export default function MapPage({
               </div>
             )}
 
-          {!showSelectedShelterCard && routeLoading && (
+          {!isWindy && !showSelectedShelterCard && routeLoading && (
             <div
               className="alert-box ds-banner-dismissible ds-popup-tone--normal"
               role="status"
@@ -2635,7 +2642,7 @@ export default function MapPage({
             </div>
           )}
 
-          {!showSelectedShelterCard && !routeLoading && routeNotice && (
+          {!isWindy && !showSelectedShelterCard && !routeLoading && routeNotice && (
             <div
               className="alert-box ds-banner-dismissible ds-popup-tone--warning"
               role="status"
@@ -2652,7 +2659,7 @@ export default function MapPage({
             </div>
           )}
 
-          {!showSelectedShelterCard && !routeLoading && routeInfo && routeBarVisible && (
+          {!isWindy && !showSelectedShelterCard && !routeLoading && routeInfo && routeBarVisible && (
             <div
               className="alert-box ds-route-bar ds-popup-tone--normal"
               role="status"
@@ -2679,7 +2686,7 @@ export default function MapPage({
           />
         </div>
 
-        {!hasRenderableCenter && (
+        {!isWindy && !hasRenderableCenter && (
           <div className="map-empty-overlay">
             <div className="map-empty-card">
               <strong>Map coordinates unavailable</strong>
@@ -2703,7 +2710,7 @@ export default function MapPage({
           />
         )}
 
-        {showSelectedShelterCard && selectedShelter && !showSheltersPanel && !showPopup && (
+        {!isWindy && showSelectedShelterCard && selectedShelter && !showSheltersPanel && !showPopup && (
           <SelectedShelterCard
             shelter={selectedShelter}
             cachedGeo={shelterGeoMap[getShelterKey(selectedShelter)] ?? null}
@@ -2718,7 +2725,7 @@ export default function MapPage({
           />
         )}
 
-        {showPopup && showTelemetry && (
+        {!isWindy && showPopup && showTelemetry && (
           <LiveTelemetryPanel
             tier={zoneStatus}
             windSpeedKmh={telemetryWindSpeedKmh}
@@ -2733,7 +2740,7 @@ export default function MapPage({
           />
         )}
 
-        {showSearchedPopup && searchedPlace && (
+        {!isWindy && showSearchedPopup && searchedPlace && (
           <PopupCard
             title="Located here"
             mode="located"
@@ -2752,7 +2759,7 @@ export default function MapPage({
           />
         )}
 
-        {showPopup && (
+        {!isWindy && showPopup && (
           <PopupCard
             title="You are here"
             areaLabel={areaLabel}
@@ -2778,7 +2785,7 @@ export default function MapPage({
           />
         )}
 
-        {showSheltersPanel && (
+        {!isWindy && showSheltersPanel && (
           <NearbySheltersPanel
             nearbyState={nearbyState}
             allSheltersByDistance={allSheltersByDistance}
@@ -2807,7 +2814,7 @@ export default function MapPage({
           />
         )}
 
-        {showAssistant && (
+        {!isWindy && showAssistant && (
           <AlertxAiPanel
             messages={aiMessages}
             liveSteps={aiLiveSteps}
@@ -2906,23 +2913,17 @@ export default function MapPage({
           />
         )}
 
-        <FloatingControls
-          isLocationActive={Boolean(livePosition)}
-          isAssistantOpen={showAssistant}
-          isSheltersOpen={showSheltersPanel}
-          shelterCount={nearbyState.badgeCount || hazardZoneShelters.length}
-          onLocationClick={handleLocationButtonClick}
-          onAssistantClick={handleAssistantButtonClick}
-          onSheltersClick={handleSheltersButtonClick}
-        />
-
-        <MapAttribution
-          open={attributionOpen}
-          mapType={mapType}
-          hasOsmShelterSource={osmSourcePresent}
-          onToggle={() => setAttributionOpen((prev) => !prev)}
-          onClose={() => setAttributionOpen(false)}
-        />
+        {!isWindy && (
+          <FloatingControls
+            isLocationActive={Boolean(livePosition)}
+            isAssistantOpen={showAssistant}
+            isSheltersOpen={showSheltersPanel}
+            shelterCount={nearbyState.badgeCount || hazardZoneShelters.length}
+            onLocationClick={handleLocationButtonClick}
+            onAssistantClick={handleAssistantButtonClick}
+            onSheltersClick={handleSheltersButtonClick}
+          />
+        )}
       </div>
     </main>
   );

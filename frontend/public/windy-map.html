@@ -43,7 +43,6 @@
     <script>
       (function () {
         var PARENT_ORIGIN = window.location.origin;
-        var CANDIDATE_OVERLAYS = ["wind", "rain", "temp", "pressure"];
         var windyApi = null;
         var userLayer = null;
         var shelterLayer = null;
@@ -82,14 +81,14 @@
           });
         }
 
-        function filterAllowedOverlays(store) {
+        function getAllAllowedOverlays(store) {
           try {
             var allowed = store && typeof store.getAllowed === "function"
               ? store.getAllowed("overlay")
               : [];
             if (!Array.isArray(allowed)) return [];
-            return CANDIDATE_OVERLAYS.filter(function (name) {
-              return allowed.indexOf(name) !== -1;
+            return allowed.filter(function (name) {
+              return typeof name === "string" && name.trim() !== "";
             });
           } catch (e) {
             return [];
@@ -259,7 +258,7 @@
                 windyApi = api;
                 var map = api.map;
                 var store = api.store;
-                var allowedOverlays = filterAllowedOverlays(store);
+                var allowedOverlays = getAllAllowedOverlays(store);
                 var currentOverlay = store && typeof store.get === "function"
                   ? store.get("overlay")
                   : options.overlay;
@@ -321,7 +320,7 @@
             startWindy(data);
           } else if (data.type === "windy:setOverlay" && windyApi && windyApi.store) {
             try {
-              var allowed = filterAllowedOverlays(windyApi.store);
+              var allowed = getAllAllowedOverlays(windyApi.store);
               if (allowed.indexOf(data.overlay) !== -1) {
                 windyApi.store.set("overlay", data.overlay);
               }
