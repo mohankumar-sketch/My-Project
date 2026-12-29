@@ -213,24 +213,29 @@ export default function WindyMapFrame({
 
       {!loading && allowedOverlays.length > 0 && (
         <div
-          className="ds-windy-overlay-bar"
-          role="radiogroup"
-          aria-label="Windy weather overlays"
+          className="ds-windy-bottom-glass"
+          aria-label="Windy controls panel"
         >
-          {allowedOverlays.map((ov) => (
-            <button
-              key={ov}
-              type="button"
-              role="radio"
-              aria-checked={activeOverlay === ov}
-              className={`ds-windy-overlay-chip ${
-                activeOverlay === ov ? "active" : ""
-              }`}
-              onClick={() => handleSelectOverlay(ov)}
-            >
-              {WINDY_OVERLAY_LABELS[ov] || ov}
-            </button>
-          ))}
+          <div
+            className="ds-windy-overlay-bar"
+            role="radiogroup"
+            aria-label="Windy weather overlays"
+          >
+            {allowedOverlays.map((ov) => (
+              <button
+                key={ov}
+                type="button"
+                role="radio"
+                aria-checked={activeOverlay === ov}
+                className={`ds-windy-overlay-chip ${
+                  activeOverlay === ov ? "active" : ""
+                }`}
+                onClick={() => handleSelectOverlay(ov)}
+              >
+                {WINDY_OVERLAY_LABELS[ov] || ov}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

@@ -2022,36 +2022,158 @@ body,
   pointer-events: none;
 }
 
-.ds-windy-overlay-bar {
+/* ---------- Windy View Rearranged Mobile Layout (strictly scoped to .map-mode--windy) ---------- */
+/* Standard and Satellite views remain completely untouched. */
+.map-mode--windy {
+  --windy-bottom-h: 184px;
+}
+
+/* 1. Top pill bar alone, centred, clear space around it */
+.map-mode--windy .ds-dock-anchor {
+  z-index: 950;
+}
+
+/* 2. Right side below pill bar: Map layers button at +74px (Windy layer +128px, Zoom +182px, Zoom -236px) */
+.map-mode--windy .ds-top-right-layers {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 74px);
+  right: 12px;
+  margin-top: 0;
+  z-index: 940;
+}
+
+.map-mode--windy .map-floating-banners {
+  top: calc(env(safe-area-inset-top) + 74px);
+  right: 68px;
+}
+
+/* 3. Left side: location, chat, and shelter buttons raised cleanly above the bottom panel */
+.map-mode--windy .ds-bottom-left-stack {
+  bottom: calc(env(safe-area-inset-bottom) + var(--windy-bottom-h) + 12px);
+  gap: 10px;
+  z-index: 920;
+}
+
+/* Hide ALERTX Low-High risk bar in Windy view because Windy doesn't draw ALERTX hazard polygons */
+.map-mode--windy .ds-bottom-left-stack .ds-legend-horizontal {
+  display: none;
+}
+
+/* 4. Row 1 overlay chips sit cleanly over the top row of the iframe's frosted bottom panel.
+   Keep wrapper transparent with pointer-events: none so Windy's Row 2 & Row 3 stay sharp & clickable! */
+.ds-windy-bottom-glass {
   position: absolute;
-  right: 52px;
-  bottom: calc(env(safe-area-inset-bottom) + 16px);
-  display: inline-flex;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(env(safe-area-inset-bottom) + var(--windy-bottom-h, 184px));
+  padding: 12px 12px calc(env(safe-area-inset-bottom) + 10px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+  justify-content: flex-start;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
   z-index: 460;
 }
 
+.ds-windy-overlay-bar {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .ds-windy-overlay-chip {
-  min-height: 30px;
-  padding: 3px 10px;
+  min-height: 44px;
+  min-width: 68px;
+  padding: 0 14px;
   border: none;
   border-radius: var(--radius-pill);
   background: transparent;
   color: #0f172a;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .ds-windy-overlay-chip.active {
   background: var(--color-link);
   color: #ffffff;
+}
+
+/* Info (i) button sits cleanly beside the Windy colour legend in Row 3 (44px touch target) */
+.map-mode--windy .ds-attrib-anchor {
+  right: 10px;
+  bottom: calc(env(safe-area-inset-bottom) + 8px);
+  z-index: 930;
+}
+
+.map-mode--windy .ds-attrib-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Keep location card & every floating panel strictly above the Windy bottom panel */
+.map-mode--windy .ds-popup-card {
+  top: auto !important;
+  bottom: calc(env(safe-area-inset-bottom) + var(--windy-bottom-h) + 12px) !important;
+  left: 66px !important;
+  right: 12px !important;
+  width: auto !important;
+  max-width: 310px !important;
+  transform: none !important;
+  max-height: calc(100% - var(--windy-bottom-h) - 102px) !important;
+  overflow-y: auto !important;
+}
+
+/* Truncate long shelter names cleanly instead of colliding with the distance pill. */
+.map-mode--windy .ds-popup-card .ds-shelter-row--pill {
+  gap: 6px;
+}
+
+.map-mode--windy .ds-popup-card .ds-shelter-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.map-mode--windy .ds-popup-card .ds-shelter-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-mode--windy .ds-popup-card .ds-shelter-distance {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.map-mode--windy .ds-popup-anchor-arrow {
+  display: none !important;
+}
+
+.map-mode--windy .ds-shelters-window,
+.map-mode--windy .ds-ai-panel,
+.map-mode--windy .ds-alerts-panel,
+.map-mode--windy .ds-account-panel {
+  bottom: calc(env(safe-area-inset-bottom) + var(--windy-bottom-h) + 12px);
 }
 
 .ds-float-count-badge {

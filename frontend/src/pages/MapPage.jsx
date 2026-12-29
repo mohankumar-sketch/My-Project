@@ -2444,7 +2444,7 @@ export default function MapPage({
     : null;
 
   return (
-    <main className="map-screen map-screen--fullbleed">
+    <main className={`map-screen map-screen--fullbleed ${mapType === "windy" ? "map-mode--windy" : ""}`}>
       <div className="map-container map-container--fullbleed">
         <MapErrorBoundary onRetry={() => setMapRuntimeError(false)}>
           <div ref={mapContainerRef} className="map-canvas" />
