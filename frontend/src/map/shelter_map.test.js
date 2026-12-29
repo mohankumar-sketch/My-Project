@@ -11,14 +11,26 @@ vi.mock("leaflet.markercluster/dist/MarkerCluster.Default.css", () => ({}));
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  MAP_TYPES,
+  MAP_TYPE_STORAGE_KEY,
   buildShelterPopupHtml,
   getShelterMarkerStyle,
   buildShelterIconSvg,
   buildShelterMarkerIconOptions,
   buildClusterIconOptions,
   collectLayerBounds,
+  loadSavedMapType,
+  normalizeMapType,
+  saveMapType,
 } from "./shelter_map.js";
 import { MapErrorFallback } from "../components/MapErrorBoundary.jsx";
+import FloatingControls from "../components/FloatingControls.jsx";
+import MapTypeControl from "../components/MapTypeControl.jsx";
+import MapAttribution from "../components/MapAttribution.jsx";
+import {
+  filterSupportedWindyOverlays,
+  getWindyErrorMessage,
+} from "../components/WindyMapFrame.jsx";
 
 describe("shelter_map helpers", () => {
   it("shows verification badge, Unknown capacity, and status unconfirmed note for unverified shelters", () => {
@@ -245,5 +257,73 @@ describe("shelter_map helpers", () => {
     expect(html).toContain('href="tel:112"');
     expect(html).toContain("Open dialer (112)");
     expect(html).toContain("Retry map");
+  });
+
+  it("supports Standard and Satellite map types, persistence, Layers button, and Esri attribution", () => {
+    expect(MAP_TYPES.standard.label).toBe("Standard");
+    expect(MAP_TYPES.satellite.label).toBe("Satellite");
+    expect(MAP_TYPES.satellite.url).toContain("server.arcgisonline.com");
+    expect(MAP_TYPES.satellite.url).toContain("{z}/{y}/{x}");
+    expect(MAP_TYPES.satellite.attribution).toContain("Esri");
+
+    const mem = new Map();
+    const storage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+    };
+    expect(loadSavedMapType(storage)).toBe("standard");
+    saveMapType("satellite", storage);
+    expect(storage.getItem(MAP_TYPE_STORAGE_KEY)).toBe("satellite");
+    expect(loadSavedMapType(storage)).toBe("satellite");
+    storage.setItem(MAP_TYPE_STORAGE_KEY, "invalid");
+    expect(loadSavedMapType(storage)).toBe("standard");
+
+    const controlsHtml = renderToStaticMarkup(
+      createElement(FloatingControls, {})
+    );
+    expect(controlsHtml).not.toContain('aria-label="Map type"');
+
+    const mapTypeHtml = renderToStaticMarkup(
+      createElement(MapTypeControl, { mapType: "satellite" })
+    );
+    expect(mapTypeHtml).toContain("ds-top-right-layers");
+    expect(mapTypeHtml).toContain('aria-label="Map type"');
+    expect(mapTypeHtml).toContain("active-ai");
+
+    const osmAttrib = renderToStaticMarkup(
+      createElement(MapAttribution, { open: true, mapType: "standard" })
+    );
+    expect(osmAttrib).toContain("OpenStreetMap");
+
+    const esriAttrib = renderToStaticMarkup(
+      createElement(MapAttribution, { open: true, mapType: "satellite" })
+    );
+    expect(esriAttrib).toContain("Esri");
+    expect(esriAttrib).toContain("Maxar");
+
+    // Windy map type, overlay filtering, error messages, and attribution.
+    expect(MAP_TYPES.windy.label).toBe("Windy");
+    expect(normalizeMapType("windy")).toBe("windy");
+    saveMapType("windy", storage);
+    expect(loadSavedMapType(storage)).toBe("windy");
+    expect(filterSupportedWindyOverlays(["wind", "temp", "clouds", "pressure"])).toEqual([
+      "wind",
+      "temp",
+      "pressure",
+    ]);
+    expect(filterSupportedWindyOverlays(["wind", "rain", "temp", "pressure"])).toEqual([
+      "wind",
+      "rain",
+      "temp",
+      "pressure",
+    ]);
+    expect(getWindyErrorMessage("missing_key")).toContain("Standard");
+    expect(getWindyErrorMessage("unauthorized_key")).toContain("rejected");
+    expect(getWindyErrorMessage("timeout")).toContain("timed out");
+
+    const windyAttrib = renderToStaticMarkup(
+      createElement(MapAttribution, { open: true, mapType: "windy" })
+    );
+    expect(windyAttrib).toContain("Windy.com");
   });
 });

@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no" />
+    <title>ALERTX Windy Map</title>
+    <style>
+      html, body, #windy {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0f172a;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      .ax-user-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 9999px;
+        background: #16a34a;
+        border: 3px solid #ffffff;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+      .ax-shelter-pin {
+        width: 14px;
+        height: 14px;
+        border-radius: 9999px;
+        background: #2563eb;
+        border: 2px solid #ffffff;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+      .ax-shelter-pin--red {
+        background: #dc2626;
+        opacity: 0.7;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="windy"></div>
+    <script>
+      (function () {
+        var PARENT_ORIGIN = window.location.origin;
+        var CANDIDATE_OVERLAYS = ["wind", "rain", "temp", "pressure"];
+        var windyApi = null;
+        var userLayer = null;
+        var shelterLayer = null;
+        var initialized = false;
+        var failed = false;
+
+        function post(payload) {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(payload, PARENT_ORIGIN);
+          }
+        }
+
+        function failOnce(reason, detail) {
+          if (failed) return;
+          failed = true;
+          post({ type: "windy:error", reason: reason, detail: String(detail || "") });
+        }
+
+        function escapeHtml(value) {
+          return String(value == null ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+        }
+
+        function loadScript(src) {
+          return new Promise(function (resolve, reject) {
+            var script = document.createElement("script");
+            script.src = src;
+            script.async = true;
+            script.onload = function () { resolve(); };
+            script.onerror = function () { reject(new Error("Failed to load " + src)); };
+            document.head.appendChild(script);
+          });
+        }
+
+        function filterAllowedOverlays(store) {
+          try {
+            var allowed = store && typeof store.getAllowed === "function"
+              ? store.getAllowed("overlay")
+              : [];
+            if (!Array.isArray(allowed)) return [];
+            return CANDIDATE_OVERLAYS.filter(function (name) {
+              return allowed.indexOf(name) !== -1;
+            });
+          } catch (e) {
+            return [];
+          }
+        }
+
+        function renderMarkers(userPosition, shelters) {
+          if (!windyApi || !windyApi.map || typeof window.L === "undefined") return;
+          var L = window.L;
+          var map = windyApi.map;
+
+          if (!userLayer) userLayer = L.layerGroup().addTo(map);
+          if (!shelterLayer) shelterLayer = L.layerGroup().addTo(map);
+          userLayer.clearLayers();
+          shelterLayer.clearLayers();
+
+          if (
+            userPosition &&
+            typeof userPosition.latitude === "number" &&
+            typeof userPosition.longitude === "number"
+          ) {
+            if (typeof userPosition.accuracy === "number" && userPosition.accuracy > 0) {
+              L.circle([userPosition.latitude, userPosition.longitude], {
+                radius: userPosition.accuracy,
+                color: "#16a34a",
+                fillColor: "#16a34a",
+                fillOpacity: 0.16,
+                weight: 1.5,
+                interactive: false,
+              }).addTo(userLayer);
+            }
+            L.marker([userPosition.latitude, userPosition.longitude], {
+              icon: L.divIcon({
+                className: "",
+                html: '<div class="ax-user-dot"></div>',
+                iconSize: [20, 20],
+                iconAnchor: [10, 10],
+              }),
+              zIndexOffset: 1000,
+            })
+              .bindPopup("<strong>You are here</strong>")
+              .addTo(userLayer);
+          }
+
+          if (Array.isArray(shelters)) {
+            for (var i = 0; i < shelters.length; i += 1) {
+              var s = shelters[i];
+              if (
+                !s ||
+                typeof s.latitude !== "number" ||
+                typeof s.longitude !== "number"
+              ) {
+                continue;
+              }
+              var cls = s.inRedZone ? "ax-shelter-pin ax-shelter-pin--red" : "ax-shelter-pin";
+              var capText = s.capacity != null ? String(s.capacity) : "Unknown";
+              var popupHtml =
+                "<strong>" + escapeHtml(s.name || "Shelter") + "</strong>" +
+                (s.district ? "<br/>" + escapeHtml(s.district) : "") +
+                "<br/>Capacity: " + escapeHtml(capText) +
+                "<br/><em>Status unconfirmed</em>";
+              L.marker([s.latitude, s.longitude], {
+                icon: L.divIcon({
+                  className: "",
+                  html: '<div class="' + cls + '"></div>',
+                  iconSize: [18, 18],
+                  iconAnchor: [9, 9],
+                }),
+              })
+                .bindPopup(popupHtml)
+                .addTo(shelterLayer);
+            }
+          }
+        }
+
+        function startWindy(payload) {
+          if (initialized || failed) return;
+          var key = typeof payload.key === "string" ? payload.key.trim() : "";
+          if (!key) {
+            failOnce("missing_key", "Windy map key is missing.");
+            return;
+          }
+          initialized = true;
+
+          // Capture Windy auth/key errors logged or thrown during initialization.
+          var origError = console.error;
+          console.error = function () {
+            try {
+              var msg = Array.prototype.slice.call(arguments).join(" ");
+              if (/not authorized|unauthorized domain|invalid.*key|api key/i.test(msg)) {
+                failOnce("unauthorized_key", msg);
+              }
+            } catch (e) {
+              // ignore
+            }
+            return origError.apply(console, arguments);
+          };
+
+          window.addEventListener("error", function (ev) {
+            var msg = String(ev && (ev.message || (ev.error && ev.error.message)) || "");
+            if (/windy|unauthorized|api key/i.test(msg)) {
+              failOnce("runtime_error", msg);
+            }
+          });
+
+          window.addEventListener("unhandledrejection", function (ev) {
+            var msg = String(ev && ev.reason && (ev.reason.message || ev.reason) || "");
+            if (/windy|unauthorized|api key|403|401/i.test(msg)) {
+              failOnce("unauthorized_key", msg);
+            }
+          });
+
+          // Official Windy Map Forecast API requirement: Leaflet 1.4.0 JS + libBoot.js (no leaflet.css).
+          loadScript("https://unpkg.com/leaflet@1.4.0/dist/leaflet.js")
+            .then(function () {
+              return loadScript("https://api.windy.com/assets/map-forecast/libBoot.js");
+            })
+            .then(function () {
+              if (failed) return;
+              if (typeof window.windyInit !== "function") {
+                failOnce("init_missing", "windyInit did not load.");
+                return;
+              }
+              var options = {
+                key: key,
+                verbose: false,
+                lat: typeof payload.lat === "number" ? payload.lat : 16.5,
+                lon: typeof payload.lon === "number" ? payload.lon : 80.6,
+                zoom: typeof payload.zoom === "number" ? payload.zoom : 7,
+                overlay: payload.overlay || "wind",
+              };
+
+              window.windyInit(options, function (api) {
+                if (failed) return;
+                windyApi = api;
+                var map = api.map;
+                var store = api.store;
+                var allowedOverlays = filterAllowedOverlays(store);
+                var currentOverlay = store && typeof store.get === "function"
+                  ? store.get("overlay")
+                  : options.overlay;
+
+                renderMarkers(payload.userPosition, payload.shelters);
+
+                function emitView() {
+                  if (!map || typeof map.getCenter !== "function") return;
+                  var c = map.getCenter();
+                  post({
+                    type: "windy:move",
+                    lat: c.lat,
+                    lon: c.lng,
+                    zoom: map.getZoom(),
+                  });
+                }
+
+                if (map && typeof map.on === "function") {
+                  map.on("moveend zoomend", emitView);
+                }
+
+                if (store && typeof store.on === "function") {
+                  store.on("overlay", function (ov) {
+                    post({ type: "windy:overlay", overlay: ov });
+                  });
+                }
+
+                var center = map && typeof map.getCenter === "function"
+                  ? map.getCenter()
+                  : { lat: options.lat, lng: options.lon };
+
+                post({
+                  type: "windy:ready",
+                  lat: center.lat,
+                  lon: center.lng,
+                  zoom: map && typeof map.getZoom === "function" ? map.getZoom() : options.zoom,
+                  overlay: currentOverlay,
+                  allowedOverlays: allowedOverlays,
+                });
+              });
+            })
+            .catch(function (err) {
+              failOnce("script_load_failed", err && err.message ? err.message : "Failed to load Windy scripts.");
+            });
+        }
+
+        window.addEventListener("message", function (event) {
+          if (event.origin !== PARENT_ORIGIN) return;
+          var data = event.data;
+          if (!data || typeof data !== "object") return;
+
+          if (data.type === "windy:init") {
+            startWindy(data);
+          } else if (data.type === "windy:setOverlay" && windyApi && windyApi.store) {
+            try {
+              var allowed = filterAllowedOverlays(windyApi.store);
+              if (allowed.indexOf(data.overlay) !== -1) {
+                windyApi.store.set("overlay", data.overlay);
+              }
+            } catch (e) {
+              // ignore unsupported overlay
+            }
+          } else if (data.type === "windy:updateMarkers") {
+            renderMarkers(data.userPosition, data.shelters);
+          }
+        });
+
+        post({ type: "windy:frameReady" });
+      })();
+    </script>
+  </body>
+</html>

@@ -5,13 +5,20 @@ import PopupCard from "../components/PopupCard.jsx";
 import LiveTelemetryPanel from "../components/LiveTelemetryPanel.jsx";
 import AlertsPanel from "../components/AlertsPanel.jsx";
 import FloatingControls from "../components/FloatingControls.jsx";
+import MapTypeControl from "../components/MapTypeControl.jsx";
 import NearbySheltersPanel from "../components/NearbySheltersPanel.jsx";
 import SelectedShelterCard from "../components/SelectedShelterCard.jsx";
 import AlertxAiPanel from "../components/AlertxAiPanel.jsx";
 import AccountPanel from "../components/AccountPanel.jsx";
 import MapErrorBoundary, { MapErrorFallback } from "../components/MapErrorBoundary.jsx";
 import MapAttribution from "../components/MapAttribution.jsx";
-import { createShelterMap } from "../map/shelter_map.js";
+import WindyMapFrame from "../components/WindyMapFrame.jsx";
+import {
+  createShelterMap,
+  loadSavedMapType,
+  normalizeMapType,
+  saveMapType,
+} from "../map/shelter_map.js";
 import { loadShelters } from "../utils/shelter_loader.js";
 import {
   extractRedZoneFeatures,
@@ -357,6 +364,88 @@ export default function MapPage({
   const [routeNotice, setRouteNotice] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
   const [mapRuntimeError, setMapRuntimeError] = useState(false);
+  const [mapType, setMapType] = useState(() => {
+    const saved = loadSavedMapType();
+    if (saved === "windy" && !String(import.meta.env.VITE_WINDY_MAP_KEY || "").trim()) {
+      return "standard";
+    }
+    return saved;
+  });
+  const mapTypeRef = useRef(mapType);
+  const windyApiKey = String(import.meta.env.VITE_WINDY_MAP_KEY || "").trim();
+  const [windyInitialView, setWindyInitialView] = useState({
+    lat: 16.5,
+    lon: 80.6,
+    zoom: 7,
+  });
+  const windyLastViewRef = useRef(null);
+
+  useEffect(() => {
+    mapTypeRef.current = mapType;
+  }, [mapType]);
+
+  const showBriefToast = useCallback((title, body, severity = "warning") => {
+    setToast({ title, body, severity });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 6000);
+  }, []);
+
+  const handleMapTypeChange = useCallback(
+    (nextType) => {
+      const prevType = mapTypeRef.current;
+      const clean = normalizeMapType(nextType);
+
+      if (clean === "windy") {
+        if (!windyApiKey) {
+          setMapType("standard");
+          saveMapType("standard");
+          mapCtrlRef.current?.setMapType("standard");
+          showBriefToast(
+            "Windy unavailable",
+            "Windy map key is not configured. Using Standard map."
+          );
+          return;
+        }
+        const currentView =
+          mapCtrlRef.current?.getView?.() ||
+          (livePosition
+            ? { lat: livePosition.latitude, lon: livePosition.longitude, zoom: 11 }
+            : { lat: 16.5, lon: 80.6, zoom: 7 });
+        windyLastViewRef.current = currentView;
+        setWindyInitialView(currentView);
+        setMapType("windy");
+        saveMapType("windy");
+        return;
+      }
+
+      // Leaving Windy: restore exact centre & zoom onto the main Leaflet map.
+      const savedView = prevType === "windy" ? windyLastViewRef.current : null;
+      setMapType(clean);
+      saveMapType(clean);
+      mapCtrlRef.current?.setMapType(clean);
+      if (savedView) {
+        mapCtrlRef.current?.setViewSafe?.(savedView);
+      }
+    },
+    [windyApiKey, livePosition, showBriefToast]
+  );
+
+  const handleWindyError = useCallback(
+    (message) => {
+      const savedView = windyLastViewRef.current;
+      setMapType("standard");
+      saveMapType("standard");
+      mapCtrlRef.current?.setMapType("standard");
+      if (savedView) {
+        mapCtrlRef.current?.setViewSafe?.(savedView);
+      }
+      showBriefToast(
+        "Windy unavailable",
+        message || "Switched back to Standard map."
+      );
+    },
+    [showBriefToast]
+  );
 
   const searchClient = useMemo(
     () =>
@@ -944,7 +1033,20 @@ export default function MapPage({
 
   useEffect(() => {
     if (!mapContainerRef.current || mapCtrlRef.current) return;
-    const ctrl = createShelterMap(mapContainerRef.current);
+    const ctrl = createShelterMap(mapContainerRef.current, {
+      initialMapType: mapTypeRef.current,
+      onMapTypeFallback: (message) => {
+        setMapType("standard");
+        saveMapType("standard");
+        setToast({
+          title: "Satellite unavailable",
+          body: message || "Switched back to Standard map.",
+          severity: "warning",
+        });
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), 6000);
+      },
+    });
     mapCtrlRef.current = ctrl;
     const offPoint = ctrl.onUserPointChange((pt) => {
       setUserPoint(pt);
@@ -1156,6 +1258,20 @@ export default function MapPage({
   );
 
   const visibleMapShelters = mapShelterFilter.shelters;
+
+  const windyShelters = useMemo(
+    () =>
+      shelterBundle.shelters.map((s) => ({
+        id: s.id ?? null,
+        name: s.name ?? "Shelter",
+        district: s.district ?? null,
+        latitude: s.latitude,
+        longitude: s.longitude,
+        capacity: s.capacity ?? null,
+        inRedZone: Boolean(s.inRedZone),
+      })),
+    [shelterBundle.shelters]
+  );
 
   const nearestResult = useMemo(() => {
     if (!effectiveNearbyLocation) {
@@ -2347,6 +2463,19 @@ export default function MapPage({
           )}
         </MapErrorBoundary>
 
+        {mapType === "windy" && windyApiKey && (
+          <WindyMapFrame
+            apiKey={windyApiKey}
+            initialView={windyInitialView}
+            userPosition={livePosition}
+            shelters={windyShelters}
+            onViewChange={(view) => {
+              windyLastViewRef.current = view;
+            }}
+            onError={handleWindyError}
+          />
+        )}
+
         <TopBar
           brand="ALERTX"
           isHome={false}
@@ -2549,6 +2678,11 @@ export default function MapPage({
               </button>
             </div>
           )}
+
+          <MapTypeControl
+            mapType={mapType}
+            onMapTypeChange={handleMapTypeChange}
+          />
         </div>
 
         {!hasRenderableCenter && (
@@ -2790,6 +2924,7 @@ export default function MapPage({
 
         <MapAttribution
           open={attributionOpen}
+          mapType={mapType}
           hasOsmShelterSource={osmSourcePresent}
           onToggle={() => setAttributionOpen((prev) => !prev)}
           onClose={() => setAttributionOpen(false)}

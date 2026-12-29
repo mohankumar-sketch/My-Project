@@ -1892,6 +1892,168 @@ body,
   background: rgba(219, 234, 254, 0.78);
 }
 
+/* Map Type (Layers) Control — flows right-aligned directly below notification banners */
+.ds-top-right-layers {
+  position: relative;
+  align-self: flex-end;
+  margin-top: 2px;
+  z-index: 920;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: auto;
+}
+
+.ds-top-right-layers .ds-float-btn {
+  position: relative;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  cursor: pointer;
+}
+
+.ds-top-right-layers .ds-float-btn.active-ai .ds-float-btn-face {
+  border-color: rgba(37, 99, 235, 0.85);
+  color: #1d4ed8;
+  background: rgba(219, 234, 254, 0.78);
+}
+
+.ds-layers-menu {
+  position: absolute;
+  left: calc(100% + 8px);
+  bottom: 0;
+  min-width: 136px;
+  padding: 5px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 970;
+}
+
+.ds-layers-menu--top-right {
+  left: auto;
+  right: 0;
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+
+@supports ((backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px))) {
+  .ds-layers-menu {
+    background: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+  }
+}
+
+.ds-layers-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-layers-menu-item:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.ds-layers-menu-item.active {
+  background: rgba(219, 234, 254, 0.92);
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+/* Keep hazard strokes and route readability crisp over satellite imagery */
+.map-base--satellite .leaflet-overlay-pane path {
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.6));
+}
+
+/* ---------- Isolated Windy Map Forecast Iframe ---------- */
+.ds-windy-container {
+  position: absolute;
+  inset: 0;
+  z-index: 450;
+  background: #0f172a;
+}
+
+.ds-windy-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}
+
+.ds-windy-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.85);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.ds-windy-overlay-bar {
+  position: absolute;
+  right: 52px;
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+  z-index: 460;
+}
+
+.ds-windy-overlay-chip {
+  min-height: 30px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-windy-overlay-chip.active {
+  background: var(--color-link);
+  color: #ffffff;
+}
+
 .ds-float-count-badge {
   position: absolute;
   top: -3px;

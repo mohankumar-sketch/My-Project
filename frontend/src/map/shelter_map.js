@@ -15,6 +15,73 @@ import {
 import { MAP_SHELTER_RADIUS_KM } from "../utils/nearby_shelters.js";
 
 export const SMALL_PIN_MAX_ZOOM = 10;
+export const MAP_TYPE_STORAGE_KEY = "alertx_map_type_v1";
+
+export const MAP_TYPES = Object.freeze({
+  standard: Object.freeze({
+    id: "standard",
+    label: "Standard",
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    options: Object.freeze({ maxZoom: 18 }),
+    attribution: "© OpenStreetMap contributors (ODbL)",
+  }),
+  satellite: Object.freeze({
+    id: "satellite",
+    label: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    options: Object.freeze({ maxZoom: 18 }),
+    attribution:
+      "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+  }),
+  windy: Object.freeze({
+    id: "windy",
+    label: "Windy",
+    url: null,
+    options: Object.freeze({}),
+    attribution: "Weather forecast map © Windy.com",
+  }),
+});
+
+export function normalizeMapType(value) {
+  if (value === "satellite") return "satellite";
+  if (value === "windy") return "windy";
+  return "standard";
+}
+
+export function loadSavedMapType(customStorage) {
+  let storage = customStorage;
+  if (storage === undefined) {
+    try {
+      storage = typeof window !== "undefined" ? window.localStorage : null;
+    } catch {
+      storage = null;
+    }
+  }
+  if (!storage) return "standard";
+  try {
+    return normalizeMapType(storage.getItem(MAP_TYPE_STORAGE_KEY));
+  } catch {
+    return "standard";
+  }
+}
+
+export function saveMapType(typeId, customStorage) {
+  const clean = normalizeMapType(typeId);
+  let storage = customStorage;
+  if (storage === undefined) {
+    try {
+      storage = typeof window !== "undefined" ? window.localStorage : null;
+    } catch {
+      storage = null;
+    }
+  }
+  if (!storage) return;
+  try {
+    storage.setItem(MAP_TYPE_STORAGE_KEY, clean);
+  } catch {
+    // Ignore storage errors for display preference.
+  }
+}
 
 export const NEARBY_RADIUS_CIRCLE_STYLE = Object.freeze({
   color: "#2563EB",
@@ -322,9 +389,112 @@ export function createShelterMap(container, options = {}) {
     ...options.mapOptions,
   });
 
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 18,
-  }).addTo(map);
+  let currentMapType =
+    options.initialMapType === "satellite" ? "satellite" : "standard";
+  let baseTileLayer = null;
+  let satelliteErrorCount = 0;
+  let satelliteLoadedAny = false;
+  let satelliteFallbackTriggered = false;
+  const onMapTypeFallback =
+    typeof options.onMapTypeFallback === "function"
+      ? options.onMapTypeFallback
+      : null;
+
+  function applyBaseContainerClass(typeId) {
+    const el =
+      typeof map.getContainer === "function" ? map.getContainer() : container;
+    if (el?.classList) {
+      el.classList.toggle("map-base--satellite", typeId === "satellite");
+    }
+  }
+
+  function setMapType(nextTypeId, { fromFallback = false } = {}) {
+    const normalized = normalizeMapType(nextTypeId);
+    // Windy renders inside its own isolated iframe; keep the Leaflet base tile layer untouched.
+    const typeId = normalized === "windy" ? currentMapType : normalized;
+    const def = MAP_TYPES[typeId];
+    if (baseTileLayer && currentMapType === typeId && !fromFallback) {
+      return currentMapType;
+    }
+
+    const oldLayer = baseTileLayer;
+    satelliteErrorCount = 0;
+    satelliteLoadedAny = false;
+    if (typeId === "satellite") {
+      satelliteFallbackTriggered = false;
+    }
+
+    const nextLayer = L.tileLayer(def.url, { ...def.options });
+    if (typeId === "satellite") {
+      nextLayer.on("tileload", () => {
+        satelliteLoadedAny = true;
+      });
+      nextLayer.on("tileerror", () => {
+        if (currentMapType !== "satellite" || satelliteFallbackTriggered) return;
+        satelliteErrorCount += 1;
+        // Fall back to Standard if satellite tiles repeatedly fail without loading.
+        if (!satelliteLoadedAny && satelliteErrorCount >= 3) {
+          satelliteFallbackTriggered = true;
+          setMapType("standard", { fromFallback: true });
+          onMapTypeFallback?.(
+            "Satellite tiles failed to load. Switched back to Standard."
+          );
+        }
+      });
+    }
+
+    nextLayer.addTo(map);
+    if (typeof nextLayer.bringToBack === "function") {
+      nextLayer.bringToBack();
+    }
+    if (oldLayer && oldLayer !== nextLayer) {
+      map.removeLayer(oldLayer);
+    }
+
+    baseTileLayer = nextLayer;
+    currentMapType = typeId;
+    applyBaseContainerClass(typeId);
+    return currentMapType;
+  }
+
+  function getMapType() {
+    return currentMapType;
+  }
+
+  function getView() {
+    try {
+      const c = typeof map.getCenter === "function" ? map.getCenter() : null;
+      const z = typeof map.getZoom === "function" ? map.getZoom() : null;
+      if (
+        c &&
+        typeof c.lat === "number" &&
+        Number.isFinite(c.lat) &&
+        typeof c.lng === "number" &&
+        Number.isFinite(c.lng) &&
+        typeof z === "number" &&
+        Number.isFinite(z)
+      ) {
+        return { lat: c.lat, lon: c.lng, zoom: z };
+      }
+    } catch {
+      // map not initialized yet
+    }
+    return null;
+  }
+
+  function setViewSafe(view) {
+    if (
+      !view ||
+      typeof view.lat !== "number" ||
+      typeof view.lon !== "number" ||
+      typeof view.zoom !== "number"
+    ) {
+      return;
+    }
+    map.setView([view.lat, view.lon], view.zoom, { animate: false });
+  }
+
+  setMapType(currentMapType, { fromFallback: true });
 
   // Strict z-order layer stacks: green hull (bottom) < yellow < orange < red < border < 15km radius < route < shelters < user
   const greenHullLayer = L.layerGroup().addTo(map);
@@ -947,6 +1117,10 @@ export function createShelterMap(container, options = {}) {
     onMapClick,
     setHazardZones,
     setShelters,
+    setMapType,
+    getMapType,
+    getView,
+    setViewSafe,
     focusShelter,
     setRoute,
     focusGeometry,
