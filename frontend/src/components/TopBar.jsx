@@ -29,6 +29,8 @@ export default function TopBar({
   searchNotice = null,
   unreadCount = 0,
   alertsOpen = false,
+  compact = false,
+  forceCollapse = false,
   user = null,
   accountOpen = false,
   onHomeClick,
@@ -42,9 +44,30 @@ export default function TopBar({
   onLogoutClick,
 }) {
   const inputRef = useRef(null);
+  const dockRef = useRef(null);
   const accountWrapRef = useRef(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [compactExpanded, setCompactExpanded] = useState(false);
+
+  const isShrunk = compact && !compactExpanded && !searchOpen && !accountMenuOpen && !alertsOpen;
+
+  useEffect(() => {
+    if (!compact || forceCollapse) {
+      setCompactExpanded(false);
+    }
+  }, [compact, forceCollapse]);
+
+  useEffect(() => {
+    if (!compact || !compactExpanded || searchOpen) return undefined;
+    function handleOutside(event) {
+      if (dockRef.current && !dockRef.current.contains(event.target)) {
+        setCompactExpanded(false);
+      }
+    }
+    document.addEventListener("pointerdown", handleOutside);
+    return () => document.removeEventListener("pointerdown", handleOutside);
+  }, [compact, compactExpanded, searchOpen]);
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -105,9 +128,11 @@ export default function TopBar({
     user?.displayName || user?.username || user?.email || "Account";
 
   return (
-    <div className="ds-dock-anchor">
+    <div className="ds-dock-anchor" ref={dockRef}>
       <nav
-        className={`ds-pill-dock ${searchOpen ? "expanded" : ""}`}
+        className={`ds-pill-dock ${searchOpen ? "expanded" : ""} ${
+          isShrunk ? "ds-pill-dock--compact" : ""
+        }`}
         aria-label="Primary map dock"
       >
         {searchOpen ? (
@@ -163,9 +188,16 @@ export default function TopBar({
             <button
               type="button"
               className={`ds-dock-brand-pill ds-dock-brand-pill--logo ${isHome ? "active" : ""}`}
-              onClick={onHomeClick}
-              aria-label="ALERTX home"
-              aria-current={isHome ? "page" : undefined}
+              onClick={() => {
+                if (isShrunk) {
+                  setCompactExpanded(true);
+                  return;
+                }
+                onHomeClick?.();
+              }}
+              aria-label={isShrunk ? "Expand ALERTX menu" : "ALERTX home"}
+              aria-expanded={compact ? !isShrunk : undefined}
+              aria-current={isHome && !isShrunk ? "page" : undefined}
             >
               <img
                 src="/alertx-logo.png"
@@ -178,17 +210,19 @@ export default function TopBar({
 
             <button
               type="button"
-              className="ds-dock-icon-btn"
+              className="ds-dock-icon-btn ds-dock-collapsible"
               onClick={() => onSearchToggle?.(true)}
               aria-label="Search district, shelter, or place"
               aria-expanded={searchOpen}
+              aria-hidden={isShrunk}
+              tabIndex={isShrunk ? -1 : 0}
             >
               <Search size={19} strokeWidth={1.75} aria-hidden="true" />
             </button>
 
             <button
               type="button"
-              className={`ds-dock-icon-btn ${alertsOpen ? "active" : ""}`}
+              className={`ds-dock-icon-btn ds-dock-collapsible ${alertsOpen ? "active" : ""}`}
               onClick={() => {
                 setAccountMenuOpen(false);
                 onBellClick?.();
@@ -199,6 +233,8 @@ export default function TopBar({
                   : "IMD alerts"
               }
               aria-expanded={alertsOpen}
+              aria-hidden={isShrunk}
+              tabIndex={isShrunk ? -1 : 0}
             >
               <Bell size={19} strokeWidth={1.75} aria-hidden="true" />
               {unreadCount > 0 && (
@@ -208,7 +244,7 @@ export default function TopBar({
               )}
             </button>
 
-            <div className="ds-dock-account-wrap" ref={accountWrapRef}>
+            <div className="ds-dock-account-wrap ds-dock-collapsible" ref={accountWrapRef}>
               <button
                 type="button"
                 className={`ds-dock-icon-btn ds-dock-account-btn ${
@@ -218,6 +254,8 @@ export default function TopBar({
                 aria-label={user ? `Account menu for ${userLabel}` : "Login"}
                 aria-haspopup={user ? "menu" : "dialog"}
                 aria-expanded={user ? accountMenuOpen : accountOpen}
+                aria-hidden={isShrunk}
+                tabIndex={isShrunk ? -1 : 0}
               >
                 {user ? (
                   showPhoto ? (

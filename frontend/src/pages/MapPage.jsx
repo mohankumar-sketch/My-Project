@@ -364,24 +364,17 @@ export default function MapPage({
   // Always open in Standard on startup; never auto-restore Windy.
   const [mapType, setMapType] = useState("standard");
   const mapTypeRef = useRef(mapType);
-  const windyApiKey = String(import.meta.env.VITE_WINDY_MAP_KEY || "").trim();
   const [windyInitialView, setWindyInitialView] = useState({
     lat: 16.5,
     lon: 80.6,
     zoom: 7,
   });
-  const [windyLayersOpen, setWindyLayersOpen] = useState(false);
+  const [windySessionKey, setWindySessionKey] = useState(0);
   const windyLastViewRef = useRef(null);
 
   useEffect(() => {
     mapTypeRef.current = mapType;
   }, [mapType]);
-
-  const showBriefToast = useCallback((title, body, severity = "warning") => {
-    setToast({ title, body, severity });
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 6000);
-  }, []);
 
   const handleMapTypeChange = useCallback(
     (nextType) => {
@@ -389,16 +382,7 @@ export default function MapPage({
       const clean = normalizeMapType(nextType);
 
       if (clean === "windy") {
-        if (!windyApiKey) {
-          setMapType("standard");
-          saveMapType("standard");
-          mapCtrlRef.current?.setMapType("standard");
-          showBriefToast(
-            "Windy unavailable",
-            "Windy map key is not configured. Using Standard map."
-          );
-          return;
-        }
+        // Snapshot the app's current centre & zoom each time Windy opens.
         // Never persist Windy as startup map type.
         const currentView =
           mapCtrlRef.current?.getView?.() ||
@@ -407,13 +391,13 @@ export default function MapPage({
             : { lat: 16.5, lon: 80.6, zoom: 7 });
         windyLastViewRef.current = currentView;
         setWindyInitialView(currentView);
+        setWindySessionKey((k) => k + 1);
         setMapType("windy");
         return;
       }
 
       // Leaving Windy: restore exact centre & zoom onto the main Leaflet map.
       const savedView = prevType === "windy" ? windyLastViewRef.current : null;
-      setWindyLayersOpen(false);
       setMapType(clean);
       saveMapType(clean);
       mapCtrlRef.current?.setMapType(clean);
@@ -421,25 +405,7 @@ export default function MapPage({
         mapCtrlRef.current?.setViewSafe?.(savedView);
       }
     },
-    [windyApiKey, livePosition, showBriefToast]
-  );
-
-  const handleWindyError = useCallback(
-    (message) => {
-      const savedView = windyLastViewRef.current;
-      setWindyLayersOpen(false);
-      setMapType("standard");
-      saveMapType("standard");
-      mapCtrlRef.current?.setMapType("standard");
-      if (savedView) {
-        mapCtrlRef.current?.setViewSafe?.(savedView);
-      }
-      showBriefToast(
-        "Windy unavailable",
-        message || "Switched back to Standard map."
-      );
-    },
-    [showBriefToast]
+    [livePosition]
   );
 
   const searchClient = useMemo(
@@ -823,10 +789,6 @@ export default function MapPage({
   useEffect(() => {
     if (typeof registerBackHandler !== "function") return undefined;
     registerBackHandler(() => {
-      if (windyLayersOpen) {
-        setWindyLayersOpen(false);
-        return true;
-      }
       if (searchOpen) {
         searchClient.cancelPending();
         setSearchOpen(false);
@@ -865,7 +827,6 @@ export default function MapPage({
     return () => registerBackHandler(null);
   }, [
     registerBackHandler,
-    windyLayersOpen,
     searchOpen,
     searchClient,
     showAlerts,
@@ -1253,20 +1214,6 @@ export default function MapPage({
   );
 
   const visibleMapShelters = mapShelterFilter.shelters;
-
-  const windyShelters = useMemo(
-    () =>
-      shelterBundle.shelters.map((s) => ({
-        id: s.id ?? null,
-        name: s.name ?? "Shelter",
-        district: s.district ?? null,
-        latitude: s.latitude,
-        longitude: s.longitude,
-        capacity: s.capacity ?? null,
-        inRedZone: Boolean(s.inRedZone),
-      })),
-    [shelterBundle.shelters]
-  );
 
   const nearestResult = useMemo(() => {
     if (!effectiveNearbyLocation) {
@@ -2460,18 +2407,11 @@ export default function MapPage({
           )}
         </MapErrorBoundary>
 
-        {isWindy && windyApiKey && (
+        {isWindy && (
           <WindyMapFrame
-            apiKey={windyApiKey}
+            key={windySessionKey}
             initialView={windyInitialView}
-            userPosition={livePosition}
-            shelters={windyShelters}
-            layersOpen={windyLayersOpen}
-            onLayersOpenChange={setWindyLayersOpen}
-            onViewChange={(view) => {
-              windyLastViewRef.current = view;
-            }}
-            onError={handleWindyError}
+            defaultOverlay="radar"
           />
         )}
 
@@ -2486,6 +2426,7 @@ export default function MapPage({
           searchNotice={searchNotice}
           unreadCount={unreadCount}
           alertsOpen={showAlerts}
+          compact={isWindy}
           user={authProfile || (authUser ? { id: authUser.id, email: authUser.email } : null)}
           accountOpen={showAccount}
           onHomeClick={onHomeClick}

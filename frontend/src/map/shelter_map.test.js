@@ -27,13 +27,9 @@ import { MapErrorFallback } from "../components/MapErrorBoundary.jsx";
 import FloatingControls from "../components/FloatingControls.jsx";
 import MapTypeControl from "../components/MapTypeControl.jsx";
 import MapAttribution from "../components/MapAttribution.jsx";
-import {
-  filterSupportedWindyOverlays,
-  getWindyErrorMessage,
+import WindyMapFrame, {
+  buildWindyEmbedUrl,
 } from "../components/WindyMapFrame.jsx";
-import WindyLayersDrawer, {
-  partitionWindyLayers,
-} from "../components/WindyLayersDrawer.jsx";
 
 describe("shelter_map helpers", () => {
   it("shows verification badge, Unknown capacity, and status unconfirmed note for unverified shelters", () => {
@@ -312,53 +308,51 @@ describe("shelter_map helpers", () => {
     expect(storage.getItem(MAP_TYPE_STORAGE_KEY)).toBe("satellite");
     storage.setItem(MAP_TYPE_STORAGE_KEY, "windy");
     expect(loadSavedMapType(storage)).toBe("standard");
-    expect(filterSupportedWindyOverlays(["wind", "temp", "clouds", "pressure"])).toEqual([
-      "wind",
-      "temp",
-      "clouds",
-      "pressure",
-    ]);
-    expect(filterSupportedWindyOverlays(["wind", "rain", "temp", "pressure", "wind"])).toEqual([
-      "wind",
-      "rain",
-      "temp",
-      "pressure",
-    ]);
+    // Windy embed URL uses no API key, report parameters, and rounds coords to 2 dp.
+    const radarUrl = buildWindyEmbedUrl({
+      lat: 17.6868,
+      lon: 83.2185,
+      zoom: 8,
+      overlay: "radar",
+    });
+    const parsedRadar = new URL(radarUrl);
+    expect(`${parsedRadar.origin}${parsedRadar.pathname}`).toBe(
+      "https://embed.windy.com/embed2.html"
+    );
+    expect(parsedRadar.searchParams.get("lat")).toBe("17.69");
+    expect(parsedRadar.searchParams.get("lon")).toBe("83.22");
+    expect(parsedRadar.searchParams.get("detailLat")).toBe("17.69");
+    expect(parsedRadar.searchParams.get("detailLon")).toBe("83.22");
+    expect(parsedRadar.searchParams.get("zoom")).toBe("8");
+    expect(parsedRadar.searchParams.get("level")).toBe("surface");
+    expect(parsedRadar.searchParams.get("overlay")).toBe("radar");
+    expect(parsedRadar.searchParams.get("product")).toBe("radar");
+    expect(parsedRadar.searchParams.get("menu")).toBe("");
+    expect(parsedRadar.searchParams.get("message")).toBe("true");
+    expect(parsedRadar.searchParams.get("marker")).toBe("");
+    expect(parsedRadar.searchParams.get("calendar")).toBe("now");
+    expect(parsedRadar.searchParams.get("pressure")).toBe("true");
+    expect(parsedRadar.searchParams.get("type")).toBe("map");
+    expect(parsedRadar.searchParams.get("location")).toBe("coordinates");
+    expect(parsedRadar.searchParams.get("detail")).toBe("");
+    expect(parsedRadar.searchParams.get("metricWind")).toBe("km/h");
+    expect(parsedRadar.searchParams.get("metricTemp")).toBe("°C");
+    expect(parsedRadar.searchParams.get("radarRange")).toBe("-1");
+    expect(parsedRadar.searchParams.get("key")).toBeNull();
 
-    const { available, unavailable } = partitionWindyLayers([
-      "wind",
-      "temp",
-      "pressure",
-      "customOverlay",
-    ]);
-    expect(available.map((l) => l.id)).toEqual([
-      "wind",
-      "temp",
-      "pressure",
-      "customOverlay",
-    ]);
-    expect(available.find((l) => l.id === "customOverlay")?.label).toBe("Custom Overlay");
-    expect(unavailable.map((l) => l.id)).toContain("clouds");
-    expect(unavailable.map((l) => l.id)).toContain("waves");
+    const windUrl = new URL(
+      buildWindyEmbedUrl({ lat: 16.5, lon: 80.6, zoom: 7, overlay: "wind" })
+    );
+    expect(windUrl.searchParams.get("product")).toBe("ecmwf");
 
-    const drawerHtml = renderToStaticMarkup(
-      createElement(WindyLayersDrawer, {
-        open: true,
-        allowedOverlays: ["wind", "temp", "pressure"],
-        activeOverlay: "wind",
+    const windyHtml = renderToStaticMarkup(
+      createElement(WindyMapFrame, {
+        initialView: { lat: 17.69, lon: 83.22, zoom: 8 },
       })
     );
-    expect(drawerHtml).toContain('aria-label="Close weather layers"');
-    expect(drawerHtml).toContain("ds-windy-layer-thumb");
-    expect(drawerHtml).toContain("Not available on this key");
-    expect(drawerHtml).toContain("Clouds");
-    expect(drawerHtml).toContain("Waves");
-    expect(drawerHtml).toContain("More on Windy.com");
-    expect(drawerHtml).toContain('target="_blank"');
-    expect(drawerHtml).toContain('rel="noopener noreferrer"');
-    expect(getWindyErrorMessage("missing_key")).toContain("Standard");
-    expect(getWindyErrorMessage("unauthorized_key")).toContain("rejected");
-    expect(getWindyErrorMessage("timeout")).toContain("timed out");
+    expect(windyHtml).toContain("https://embed.windy.com/embed2.html");
+    expect(windyHtml).not.toContain("Weather layers");
+    expect(windyHtml).not.toContain("ds-windy-overlay-bar");
 
     const windyAttrib = renderToStaticMarkup(
       createElement(MapAttribution, { open: true, mapType: "windy" })
