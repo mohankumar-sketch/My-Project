@@ -767,4 +767,28 @@ describe("POST /api/assistant/chat route validation", () => {
       await srv.close();
     }
   });
+
+  it("refuses to diagnose medical symptoms and admits uncertainty without guessing", async () => {
+    const medical = await planAssistantResponse({
+      message: "I have a fever and rash, what medicine should I take?",
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(medical.intent, "medical_no_diagnose");
+    assert.match(medical.reply, /cannot diagnose/i);
+    assert.match(medical.reply, /112/);
+    assert.match(medical.reply, /108/);
+
+    const unsure = await planAssistantResponse({
+      message: "who won the match yesterday",
+      censusData: TEST_CENSUS,
+      sheltersGeoJson: TEST_SHELTERS,
+      nowMs: TEST_NOW,
+    });
+    assert.equal(unsure.intent, "unrelated");
+    assert.match(unsure.reply, /not sure/i);
+    assert.match(unsure.reply, /will not guess/i);
+    assert.match(unsure.reply, /112/);
+  });
 });

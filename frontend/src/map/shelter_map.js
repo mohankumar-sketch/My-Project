@@ -220,6 +220,98 @@ export function getShelterMarkerStyle(shelter) {
   };
 }
 
+export function collectLayerBounds(layers = [], leafletLib = L) {
+  if (!Array.isArray(layers) || typeof leafletLib?.latLngBounds !== "function") {
+    return null;
+  }
+
+  const combined = leafletLib.latLngBounds([]);
+  const visited = new Set();
+
+  function extendWithBounds(candidate) {
+    if (!candidate) return;
+    try {
+      const valid =
+        typeof candidate.isValid === "function" ? candidate.isValid() : true;
+      if (valid) {
+        combined.extend(candidate);
+      }
+    } catch {
+      // Skip invalid bounds.
+    }
+  }
+
+  function visit(layer) {
+    if (!layer || typeof layer !== "object" || visited.has(layer)) return;
+    visited.add(layer);
+
+    // LayerGroup / FeatureGroup / MarkerClusterGroup: recurse into child layers
+    // because L.LayerGroup has neither getBounds() nor getLatLng().
+    if (typeof layer.getLayers === "function") {
+      let children = [];
+      try {
+        const res = layer.getLayers();
+        children = Array.isArray(res) ? res : [];
+      } catch {
+        children = [];
+      }
+      if (children.length > 0) {
+        for (const child of children) {
+          visit(child);
+        }
+        return;
+      }
+      // Fall through only if an empty-looking group still exposes direct bounds.
+    }
+
+    // Polygons, polylines, rectangles, circles, GeoJSON, and FeatureGroups.
+    if (typeof layer.getBounds === "function") {
+      try {
+        const layerBounds = layer.getBounds();
+        extendWithBounds(layerBounds);
+      } catch {
+        // E.g. Circle not yet attached to a map may throw in getBounds(); fall through to getLatLng().
+        if (typeof layer.getLatLng === "function") {
+          try {
+            const pt = layer.getLatLng();
+            if (pt && typeof pt.lat === "number" && typeof pt.lng === "number") {
+              combined.extend(pt);
+            }
+          } catch {
+            // Skip invalid point.
+          }
+        }
+      }
+      return;
+    }
+
+    // Markers, CircleMarkers, and Circles without getBounds().
+    if (typeof layer.getLatLng === "function") {
+      try {
+        const pt = layer.getLatLng();
+        if (
+          pt &&
+          typeof pt.lat === "number" &&
+          Number.isFinite(pt.lat) &&
+          typeof pt.lng === "number" &&
+          Number.isFinite(pt.lng)
+        ) {
+          combined.extend(pt);
+        }
+      } catch {
+        // Skip invalid marker.
+      }
+    }
+    // Non-spatial layers (e.g. tileLayer, empty groups, custom controls) are skipped.
+  }
+
+  for (const layer of layers) {
+    visit(layer);
+  }
+
+  return combined;
+}
+
 export function createShelterMap(container, options = {}) {
   const map = L.map(container, {
     zoomControl: false,
@@ -803,16 +895,18 @@ export function createShelterMap(container, options = {}) {
   }
 
   function fitToContent() {
-    const group = L.featureGroup([
-      stateBorderLayer,
-      zonesLayer,
-      sheltersLayer,
-      selectedShelterLayer,
-      userLayer,
-      routeLayer,
-    ]);
-    const bounds = group.getBounds();
-    if (bounds.isValid()) {
+    const bounds = collectLayerBounds(
+      [
+        stateBorderLayer,
+        zonesLayer,
+        sheltersLayer,
+        selectedShelterLayer,
+        userLayer,
+        routeLayer,
+      ],
+      L
+    );
+    if (bounds && bounds.isValid()) {
       map.fitBounds(bounds, { padding: [24, 24] });
     }
   }

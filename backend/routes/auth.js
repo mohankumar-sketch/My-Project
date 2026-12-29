@@ -11,6 +11,7 @@ import {
   defaultGetJwtSecret,
   requireAuth,
 } from "../middleware/authMiddleware.js";
+import { createSupabaseAuthService } from "../services/supabaseAuthService.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEFAULT_BCRYPT_ROUNDS = 12;
@@ -84,6 +85,7 @@ export function createAuthRouter({
   getJwtSecret = defaultGetJwtSecret,
   jwtExpiresIn = process.env.JWT_EXPIRES_IN || "24h",
   bcryptRounds = DEFAULT_BCRYPT_ROUNDS,
+  supabaseAuth = createSupabaseAuthService(),
   rateLimitOptions = {},
 } = {}) {
   const router = Router();
@@ -189,6 +191,42 @@ export function createAuthRouter({
 
   router.get("/me", requireAuth({ getJwtSecret }), (req, res) => {
     return res.json({ user: req.user });
+  });
+
+  // Server-side username availability check (returns boolean only, zero emails/PII).
+  router.get("/username-available", authLimiter, async (req, res) => {
+    try {
+      const result = await supabaseAuth.checkUsernameAvailable(req.query?.username);
+      if (!result.ok) {
+        return res.status(result.status || 400).json({ error: result.error });
+      }
+      return res.json({ available: Boolean(result.available) });
+    } catch {
+      return res.status(502).json({
+        error: "Could not check username availability right now.",
+      });
+    }
+  });
+
+  // Server-side username + password login via Supabase Auth without exposing emails.
+  router.post("/login-username", authLimiter, async (req, res) => {
+    try {
+      const result = await supabaseAuth.loginWithUsername({
+        username: req.body?.username,
+        password: req.body?.password,
+      });
+      if (!result.ok) {
+        return res.status(result.status || 401).json({ error: result.error });
+      }
+      return res.json({
+        session: result.session,
+        user: result.user,
+      });
+    } catch {
+      return res.status(502).json({
+        error: "Unable to sign in right now. Please try again.",
+      });
+    }
   });
 
   return router;

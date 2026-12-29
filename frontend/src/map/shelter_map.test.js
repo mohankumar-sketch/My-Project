@@ -8,13 +8,17 @@ vi.mock("leaflet.markercluster", () => ({
 }));
 vi.mock("leaflet.markercluster/dist/MarkerCluster.Default.css", () => ({}));
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   buildShelterPopupHtml,
   getShelterMarkerStyle,
   buildShelterIconSvg,
   buildShelterMarkerIconOptions,
   buildClusterIconOptions,
+  collectLayerBounds,
 } from "./shelter_map.js";
+import { MapErrorFallback } from "../components/MapErrorBoundary.jsx";
 
 describe("shelter_map helpers", () => {
   it("shows verification badge, Unknown capacity, and status unconfirmed note for unverified shelters", () => {
@@ -128,5 +132,118 @@ describe("shelter_map helpers", () => {
     expect(clusterOpts.html).toContain("62");
     expect(clusterOpts.html).toContain("ds-shelter-cluster-badge");
     expect(clusterOpts.html).toContain("<svg");
+  });
+
+  it("collectLayerBounds handles markers, circles, polygons, polylines, nested layer groups, and skips invalid/empty layers", () => {
+    function makeMockBounds(points = []) {
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      let minLng = Infinity;
+      let maxLng = -Infinity;
+      const extendPoint = (p) => {
+        if (!p || typeof p.lat !== "number" || typeof p.lng !== "number") return;
+        if (p.lat < minLat) minLat = p.lat;
+        if (p.lat > maxLat) maxLat = p.lat;
+        if (p.lng < minLng) minLng = p.lng;
+        if (p.lng > maxLng) maxLng = p.lng;
+      };
+      for (const p of points) extendPoint(p);
+      return {
+        isValid: () => Number.isFinite(minLat) && Number.isFinite(minLng),
+        getSouthWest: () => ({ lat: minLat, lng: minLng }),
+        getNorthEast: () => ({ lat: maxLat, lng: maxLng }),
+        extend(input) {
+          if (!input) return this;
+          if (typeof input.isValid === "function") {
+            if (input.isValid()) {
+              extendPoint(input.getSouthWest());
+              extendPoint(input.getNorthEast());
+            }
+          } else {
+            extendPoint(input);
+          }
+          return this;
+        },
+      };
+    }
+
+    const mockL = { latLngBounds: (pts) => makeMockBounds(pts) };
+
+    const marker = { getLatLng: () => ({ lat: 17.5, lng: 83.1 }) };
+    const circle = {
+      getBounds: () =>
+        makeMockBounds([
+          { lat: 16.9, lng: 82.0 },
+          { lat: 17.1, lng: 82.2 },
+        ]),
+    };
+    const detachedCircle = {
+      getBounds: () => {
+        throw new Error("Bounds unavailable before addTo(map)");
+      },
+      getLatLng: () => ({ lat: 16.5, lng: 81.5 }),
+    };
+    const polygon = {
+      getBounds: () =>
+        makeMockBounds([
+          { lat: 13.0, lng: 79.8 },
+          { lat: 13.6, lng: 80.3 },
+        ]),
+    };
+    const polyline = {
+      getBounds: () =>
+        makeMockBounds([
+          { lat: 18.2, lng: 84.0 },
+          { lat: 18.5, lng: 84.4 },
+        ]),
+    };
+    // Exact crash shape: L.layerGroup has getLayers(), NO getBounds(), NO getLatLng().
+    const innerLayerGroup = { getLayers: () => [marker, detachedCircle] };
+    const outerLayerGroup = { getLayers: () => [innerLayerGroup, polygon] };
+    const emptyLayerGroup = { getLayers: () => [] };
+    const invalidBoundsLayer = { getBounds: () => makeMockBounds([]) };
+    const throwingLayer = {
+      getBounds: () => {
+        throw new Error("broken layer");
+      },
+    };
+    const tileLikeLayer = { getTileUrl: () => "https://tile.example.com" };
+
+    // Guard against circular group references.
+    const circularGroup = { getLayers: () => [] };
+    circularGroup.getLayers = () => [circularGroup, polyline];
+
+    const bounds = collectLayerBounds(
+      [
+        null,
+        undefined,
+        emptyLayerGroup,
+        tileLikeLayer,
+        invalidBoundsLayer,
+        throwingLayer,
+        outerLayerGroup,
+        circle,
+        circularGroup,
+      ],
+      mockL
+    );
+
+    expect(bounds.isValid()).toBe(true);
+    expect(bounds.getSouthWest()).toEqual({ lat: 13.0, lng: 79.8 });
+    expect(bounds.getNorthEast()).toEqual({ lat: 18.5, lng: 84.4 });
+
+    // Empty input returns invalid bounds safely without throwing.
+    const emptyBounds = collectLayerBounds([emptyLayerGroup, tileLikeLayer, null], mockL);
+    expect(emptyBounds.isValid()).toBe(false);
+  });
+
+  it("MapErrorFallback keeps emergency dialer 112 and retry usable", () => {
+    const html = renderToStaticMarkup(
+      createElement(MapErrorFallback, { onRetry: () => {} })
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('href="tel:112"');
+    expect(html).toContain("Open dialer (112)");
+    expect(html).toContain("Retry map");
   });
 });

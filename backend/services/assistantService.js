@@ -446,7 +446,7 @@ export async function planAssistantResponse({
   // R2: Empty or greeting
   if (parsed.intent === INTENTS.GREETING) {
     replyParts.push(
-      "Hi, I'm AlertX AI. I can help you find a shelter and a road route. Tap Menu or type your town name. In any emergency, call 112."
+      "Hi, I'm AlertX AI. I can help you find a shelter and check hazards. In any emergency, call 112. Which town are you in?"
     );
     if (hasSpecialNeeds) {
       replyParts.push(warnings[warnings.length - 1]);
@@ -456,13 +456,26 @@ export async function planAssistantResponse({
 
   if (parsed.intent === INTENTS.THANKS) {
     replyParts.push(
-      "You're welcome. Tap Menu anytime for shelters, routes, or hazard checks. In any emergency, call 112."
+      "You're welcome. Call 112 anytime if you need emergency help. Is there anything else I can check?"
     );
     return baseResponse();
   }
 
   if (parsed.intent === INTENTS.BYE) {
-    replyParts.push("Take care and follow official alerts. In any emergency, call 112.");
+    replyParts.push("Take care. Follow official alerts. Call 112 if danger arises.");
+    return baseResponse();
+  }
+
+  // Non-emergency medical / symptom questions: never diagnose or guess.
+  if (parsed.intent === INTENTS.MEDICAL_NO_DIAGNOSE) {
+    replyParts.push(
+      [
+        "I cannot diagnose symptoms or give medical advice.",
+        "If this feels serious or gets worse, call 112 or 108 now.",
+        "Are you with someone who can help you right now?",
+      ].join("\n")
+    );
+    warnings.push("For medical concerns, contact emergency services (112 / 108) or a doctor.");
     return baseResponse();
   }
 
@@ -516,10 +529,10 @@ export async function planAssistantResponse({
     return baseResponse();
   }
 
-  // Rule 11: Unclear message -> show the command menu instead of only refusing
+  // Rule 11: Unclear message -> admit uncertainty, never guess, direct to 112 or Menu
   if (parsed.intent === INTENTS.UNRELATED) {
     replyParts.push(
-      "I didn't understand that. Tap a command in the Menu below to get started, or type your town name."
+      "I am not sure how to help with that, and I will not guess. If you are in danger, call 112 now. Would you like to pick an option from the Menu?"
     );
     return baseResponse({ showMenu: true });
   }
@@ -527,7 +540,7 @@ export async function planAssistantResponse({
   // R4: Unsupported disaster (fire / earthquake)
   if (parsed.intent === INTENTS.UNSUPPORTED_DISASTER) {
     replyParts.push(
-      "Call 112 now. Fire and earthquake response are not supported by AlertX AI — this prototype only covers floods and cyclones in Andhra Pradesh."
+      "Call 112 now. AlertX AI only covers floods and cyclones in Andhra Pradesh. Move to a safe spot if you can. Are you in immediate danger?"
     );
     warnings.push("Unsupported disaster type: call 112 immediately.");
     return baseResponse();
@@ -536,11 +549,11 @@ export async function planAssistantResponse({
   // Step: Finding your location...
   emitStep("location", "Finding your location...", "running");
 
-  // R8: Multiple places matched -> ask user to choose
+  // R8: Multiple places matched -> ask user to choose (one question)
   if (parsed.matchedPlaces.length > 1) {
     emitStep("location", "Finding your location...", "warning", "Multiple places matched");
     replyParts.push(
-      `You mentioned multiple places (${parsed.matchedPlaces.join(", ")}). Please tell me which one you are in, or share your GPS location.`
+      `You mentioned ${parsed.matchedPlaces.join(", ")}. Which one are you in right now?`
     );
     if (hasSpecialNeeds) replyParts.push(warnings[warnings.length - 1]);
     return baseResponse({ needsClarification: true });
@@ -555,7 +568,7 @@ export async function planAssistantResponse({
     } else {
       emitStep("location", "Finding your location...", "warning", "Need a town or GPS point");
       replyParts.push(
-        `You mentioned ${parsed.place}. Please share your exact town/village or enable GPS location so I can check nearby hazards and road routes without guessing.`
+        `You mentioned ${parsed.place}. I will not guess your spot. What is your town, village, or GPS location?`
       );
       if (hasSpecialNeeds) replyParts.push(warnings[warnings.length - 1]);
       return baseResponse({ needsClarification: true });
@@ -566,7 +579,7 @@ export async function planAssistantResponse({
   } else {
     emitStep("location", "Finding your location...", "warning", "Location not provided");
     replyParts.push(
-      "Please tell me your district or nearby town, or turn on GPS location so I can find the nearest shelter."
+      "I need your location to check nearby shelters. What town or district are you in?"
     );
     if (hasSpecialNeeds) replyParts.push(warnings[warnings.length - 1]);
     return baseResponse({ needsClarification: true });

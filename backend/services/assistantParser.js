@@ -8,6 +8,7 @@ export const MAX_MESSAGE_LENGTH = 2000;
 export const INTENTS = Object.freeze({
   EMERGENCY: "emergency",
   UNSUPPORTED_DISASTER: "unsupported_disaster",
+  MEDICAL_NO_DIAGNOSE: "medical_no_diagnose",
   SAFETY_GUIDE: "safety_guide",
   PREP_KIT: "prep_kit",
   CHECK_HAZARD: "check_hazard",
@@ -53,12 +54,69 @@ const EMERGENCY_PHRASES = Object.freeze([
   "bleeding",
   "cannot move",
   "can't move",
+  "cannot breathe",
+  "can't breathe",
+  "not breathing",
+  "chest pain",
+  "unconscious",
+  "heart attack",
+  "stroke",
+  "choking",
+  "dying",
+  "collapsed",
+  "life in danger",
+  "danger to life",
+  "serious injury",
+  "heavy bleeding",
+  "head injury",
+  "electrocuted",
+  "snake bite",
+  "snakebite",
+  "poison",
 ]);
 
 const MEDICAL_EMERGENCY_PHRASES = Object.freeze([
   "injured",
   "ambulance",
   "bleeding",
+  "cannot breathe",
+  "can't breathe",
+  "not breathing",
+  "chest pain",
+  "unconscious",
+  "heart attack",
+  "stroke",
+  "choking",
+  "serious injury",
+  "heavy bleeding",
+  "head injury",
+  "snake bite",
+  "snakebite",
+  "poison",
+]);
+
+const MEDICAL_NO_DIAGNOSE_PHRASES = Object.freeze([
+  "diagnose",
+  "diagnosis",
+  "what medicine",
+  "which medicine",
+  "should i take",
+  "is it broken",
+  "do i have",
+  "what do i have",
+  "what is wrong with me",
+  "symptom",
+  "symptoms",
+  "fever",
+  "rash",
+  "cough",
+  "headache",
+  "dizzy",
+  "vomiting",
+  "stomach pain",
+  "infection",
+  "fracture",
+  "allergic",
 ]);
 
 const SPECIAL_NEEDS_PHRASES = Object.freeze([
@@ -332,6 +390,10 @@ export function parseUserMessage(
 
   const matchedPlaces = matchKnownPlaces(normalizedText, dictionary);
   const emergencyTerms = findMatchingPhrases(normalizedText, EMERGENCY_PHRASES);
+  const medicalNoDiagnoseTerms = findMatchingPhrases(
+    normalizedText,
+    MEDICAL_NO_DIAGNOSE_PHRASES
+  );
   const unsupportedTerms = findMatchingPhrases(
     normalizedText,
     UNSUPPORTED_DISASTER_PHRASES
@@ -372,6 +434,8 @@ export function parseUserMessage(
     intent = COMMAND_TO_INTENT[normalizedCommand];
   } else if (unsupportedTerms.length > 0) {
     intent = INTENTS.UNSUPPORTED_DISASTER;
+  } else if (medicalNoDiagnoseTerms.length > 0) {
+    intent = INTENTS.MEDICAL_NO_DIAGNOSE;
   } else if (safetyMatch) {
     intent = INTENTS.SAFETY_GUIDE;
   } else if (prepKitTerms.length > 0) {
@@ -403,6 +467,8 @@ export function parseUserMessage(
   let urgency = "low";
   if (intent === INTENTS.EMERGENCY || intent === INTENTS.UNSUPPORTED_DISASTER) {
     urgency = "critical";
+  } else if (intent === INTENTS.MEDICAL_NO_DIAGNOSE) {
+    urgency = "high";
   } else if (specialNeeds.length > 0) {
     urgency = "high";
   } else if (

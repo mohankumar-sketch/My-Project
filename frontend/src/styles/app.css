@@ -364,7 +364,8 @@ body,
   justify-content: space-between;
   gap: 2px;
   height: 52px;
-  width: 224px;
+  width: auto;
+  min-width: 264px;
   max-width: calc(100% - 8px);
   padding: 4px 6px;
   border-radius: 9999px;
@@ -3149,6 +3150,967 @@ body,
 .ds-ai-send:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.ds-ai-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ds-ai-head-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.78);
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-ai-head-btn.active {
+  border-color: var(--color-link);
+  color: var(--color-link);
+  background: rgba(239, 246, 255, 0.96);
+}
+
+.ds-ai-storage-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 11px;
+  background: #fee2e2;
+  border-bottom: 1px solid #f87171;
+  color: #991b1b;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ds-ai-storage-alert-text {
+  flex: 1;
+  line-height: 1.35;
+}
+
+.ds-ai-storage-alert-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #991b1b;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.ds-ai-msg-prewrap {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.ds-ai-textarea {
+  padding: 8px 12px;
+  border-radius: 18px;
+  resize: none;
+  line-height: 1.35;
+  max-height: 128px;
+  overflow-y: auto;
+  font-family: inherit;
+}
+
+.ds-ai-quick-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0 6px;
+}
+
+.ds-ai-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.ds-ai-quick-chip--emergency {
+  border-color: #f87171;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.ds-ai-quick-chip--location {
+  border-color: rgba(37, 99, 235, 0.35);
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.ds-ai-action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.ds-ai-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ds-ai-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ds-ai-action-btn--emergency {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.ds-ai-action-btn--primary {
+  border-color: var(--color-link);
+  background: var(--color-link);
+  color: #ffffff;
+}
+
+.ds-ai-copy-status {
+  font-size: 11px;
+  color: #166534;
+  font-weight: 600;
+}
+
+/* ---------- Chat History Panel ---------- */
+.ds-ai-history {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ds-ai-history-toolbar {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  flex-shrink: 0;
+}
+
+.ds-ai-history-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ds-ai-history-search-icon {
+  position: absolute;
+  left: 11px;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.ds-ai-history-search {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px 0 32px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.ds-ai-history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-ai-history-empty {
+  margin: 16px 6px;
+  font-size: 12.5px;
+  color: #475569;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.ds-ai-history-item {
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.88);
+  overflow: hidden;
+}
+
+.ds-ai-history-item.active {
+  border-color: var(--color-link);
+  background: rgba(239, 246, 255, 0.94);
+}
+
+.ds-ai-history-item-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.ds-ai-history-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 5px 6px;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-ai-history-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-ai-history-meta {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.ds-ai-history-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ds-ai-history-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+}
+
+.ds-ai-history-icon-btn:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+.ds-ai-history-icon-btn--delete:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.ds-ai-history-icon-btn--save {
+  color: #16a34a;
+}
+
+.ds-ai-history-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+}
+
+.ds-ai-history-rename-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--color-link);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.ds-ai-history-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #fee2e2;
+  border-top: 1px solid #f87171;
+  color: #991b1b;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ds-ai-history-confirm-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ds-ai-history-confirm-btn {
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-ai-history-confirm-btn--danger {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.ds-ai-history-confirm-btn--primary {
+  border-color: var(--color-link);
+  background: var(--color-link);
+  color: #ffffff;
+}
+
+.ds-ai-guest-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(239, 246, 255, 0.96);
+  border-bottom: 1px solid rgba(37, 99, 235, 0.25);
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ds-ai-guest-prompt-text {
+  line-height: 1.3;
+}
+
+.ds-ai-guest-prompt-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* ---------- Top Bar Login Icon, Avatar & Account Menu ---------- */
+.ds-dock-account-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ds-dock-avatar-img {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  object-fit: cover;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  display: block;
+}
+
+.ds-dock-avatar-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ds-dock-account-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  z-index: 980;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@supports ((backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px))) {
+  .ds-dock-account-menu {
+    background: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+  }
+}
+
+.ds-dock-account-menu-head {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  margin-bottom: 2px;
+}
+
+.ds-dock-account-menu-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-dock-account-menu-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.ds-dock-account-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-dock-account-menu-item:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.ds-dock-account-menu-item--danger {
+  color: #b91c1c;
+}
+
+.ds-dock-account-menu-item--danger:hover {
+  background: rgba(254, 226, 226, 0.85);
+}
+
+/* ---------- Account Panel (Login / Register / Reset / Profile) ---------- */
+.ds-account-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ds-account-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ds-account-notice--warn {
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+}
+
+.ds-account-notice--error {
+  background: #fee2e2;
+  border: 1px solid #f87171;
+  color: #991b1b;
+}
+
+.ds-account-notice--success {
+  background: #dcfce7;
+  border: 1px solid #22c55e;
+  color: #166534;
+}
+
+.ds-account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.ds-account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ds-account-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.ds-account-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 13px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  outline: none;
+}
+
+.ds-account-input:focus {
+  border-color: var(--color-link);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.ds-account-input--password {
+  padding-right: 42px;
+}
+
+.ds-account-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ds-account-eye-btn {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+}
+
+.ds-account-inline-links {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -4px;
+}
+
+.ds-account-text-btn {
+  border: none;
+  background: transparent;
+  color: var(--color-link);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.ds-account-text-btn--strong {
+  font-weight: 700;
+}
+
+.ds-account-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--color-link);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-account-submit-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ds-account-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #64748b;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ds-account-or::before,
+.ds-account-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.ds-account-google-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-account-google-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ds-account-switch {
+  margin: 2px 0 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.ds-account-helper {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.ds-account-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ds-account-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.ds-account-avatar-lg {
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ds-account-avatar-lg--initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.ds-account-profile-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.ds-account-profile-id strong {
+  font-size: 14.5px;
+  color: #0f172a;
+}
+
+.ds-account-profile-id span {
+  font-size: 12px;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-account-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+.ds-account-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #0f172a;
+}
+
+.ds-account-section-head h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.ds-account-home-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ds-account-home-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.ds-account-home-info strong {
+  color: #0f172a;
+}
+
+.ds-account-home-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ds-account-home-gps-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-account-coord-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ds-account-home-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ds-account-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ds-account-chip-btn--primary {
+  border-color: var(--color-link);
+  background: var(--color-link);
+  color: #ffffff;
+}
+
+.ds-account-chip-btn--danger {
+  color: #b91c1c;
+  border-color: #f87171;
+  background: #fee2e2;
+}
+
+.ds-account-chip-btn--danger-solid {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.ds-account-consent-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  color: #1e3a8a;
+  font-size: 12.5px;
+}
+
+.ds-account-consent-box p {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.ds-account-consent-box--danger {
+  background: #fee2e2;
+  border-color: #f87171;
+  color: #991b1b;
+}
+
+.ds-account-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  border-radius: var(--radius-pill);
+  border: 1px solid #f87171;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ---------- Map Error Boundary Fallback ---------- */
+.ds-map-error-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #f2efe9;
+}
+
+.ds-map-error-card {
+  max-width: 340px;
+  width: 100%;
+  padding: 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.ds-map-error-icon {
+  color: #dc2626;
+}
+
+.ds-map-error-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.ds-map-error-copy {
+  margin: 0;
+  font-size: 13px;
+  color: #374151;
+  line-height: 1.45;
+}
+
+.ds-map-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.ds-map-error-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ds-map-error-btn--emergency {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
 }
 
 /* ---------- Anchored "You are here" card + Sample badge + Live Telemetry panel ---------- */

@@ -1,5 +1,22 @@
-import { useEffect, useRef } from "react";
-import { Search, Bell, X, MapPin, Shield, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Search,
+  Bell,
+  X,
+  MapPin,
+  Shield,
+  Loader2,
+  LogIn,
+  User,
+  LogOut,
+} from "lucide-react";
+
+function getUserInitial(user) {
+  const source =
+    user?.displayName || user?.username || user?.email || "";
+  const ch = String(source).trim().charAt(0);
+  return ch ? ch.toUpperCase() : "U";
+}
 
 export default function TopBar({
   brand = "ALERTX",
@@ -12,22 +29,61 @@ export default function TopBar({
   searchNotice = null,
   unreadCount = 0,
   alertsOpen = false,
+  user = null,
+  accountOpen = false,
   onHomeClick,
   onSearchToggle,
   onSearchChange,
   onSearchSubmit,
   onSelectResult,
   onBellClick,
+  onLoginClick,
+  onProfileClick,
+  onLogoutClick,
 }) {
   const inputRef = useRef(null);
+  const accountWrapRef = useRef(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [user?.avatarUrl]);
+
+  useEffect(() => {
+    if (!user) {
+      setAccountMenuOpen(false);
+    }
+  }, [user]);
 
   useEffect(() => {
     if (searchOpen) {
+      setAccountMenuOpen(false);
       const id = window.requestAnimationFrame(() => inputRef.current?.focus());
       return () => window.cancelAnimationFrame(id);
     }
     return undefined;
   }, [searchOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined;
+    function handleOutside(event) {
+      if (accountWrapRef.current && !accountWrapRef.current.contains(event.target)) {
+        setAccountMenuOpen(false);
+      }
+    }
+    function handleKey(event) {
+      if (event.key === "Escape") {
+        setAccountMenuOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [accountMenuOpen]);
 
   function handleFormSubmit(e) {
     e.preventDefault();
@@ -35,6 +91,18 @@ export default function TopBar({
       onSearchSubmit?.(searchQuery);
     }
   }
+
+  function handleAccountButtonClick() {
+    if (user) {
+      setAccountMenuOpen((prev) => !prev);
+      return;
+    }
+    onLoginClick?.();
+  }
+
+  const showPhoto = Boolean(user?.avatarUrl) && !avatarFailed;
+  const userLabel =
+    user?.displayName || user?.username || user?.email || "Account";
 
   return (
     <div className="ds-dock-anchor">
@@ -121,7 +189,10 @@ export default function TopBar({
             <button
               type="button"
               className={`ds-dock-icon-btn ${alertsOpen ? "active" : ""}`}
-              onClick={onBellClick}
+              onClick={() => {
+                setAccountMenuOpen(false);
+                onBellClick?.();
+              }}
               aria-label={
                 unreadCount > 0
                   ? `IMD alerts (${unreadCount} unread)`
@@ -136,6 +207,76 @@ export default function TopBar({
                 </span>
               )}
             </button>
+
+            <div className="ds-dock-account-wrap" ref={accountWrapRef}>
+              <button
+                type="button"
+                className={`ds-dock-icon-btn ds-dock-account-btn ${
+                  accountOpen || accountMenuOpen ? "active" : ""
+                }`}
+                onClick={handleAccountButtonClick}
+                aria-label={user ? `Account menu for ${userLabel}` : "Login"}
+                aria-haspopup={user ? "menu" : "dialog"}
+                aria-expanded={user ? accountMenuOpen : accountOpen}
+              >
+                {user ? (
+                  showPhoto ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={userLabel}
+                      className="ds-dock-avatar-img"
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)}
+                    />
+                  ) : (
+                    <span className="ds-dock-avatar-initial" aria-hidden="true">
+                      {getUserInitial(user)}
+                    </span>
+                  )
+                ) : (
+                  <LogIn size={19} strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </button>
+
+              {user && accountMenuOpen && (
+                <div
+                  className="ds-dock-account-menu"
+                  role="menu"
+                  aria-label="Account options"
+                >
+                  <div className="ds-dock-account-menu-head">
+                    <span className="ds-dock-account-menu-name">{userLabel}</span>
+                    {user.username && (
+                      <span className="ds-dock-account-menu-sub">@{user.username}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ds-dock-account-menu-item"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      onProfileClick?.();
+                    }}
+                  >
+                    <User size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>Profile</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ds-dock-account-menu-item ds-dock-account-menu-item--danger"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      onLogoutClick?.();
+                    }}
+                  >
+                    <LogOut size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>Logout</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </>
         )}
       </nav>

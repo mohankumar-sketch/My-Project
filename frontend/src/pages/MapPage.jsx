@@ -8,6 +8,8 @@ import FloatingControls from "../components/FloatingControls.jsx";
 import NearbySheltersPanel from "../components/NearbySheltersPanel.jsx";
 import SelectedShelterCard from "../components/SelectedShelterCard.jsx";
 import AlertxAiPanel from "../components/AlertxAiPanel.jsx";
+import AccountPanel from "../components/AccountPanel.jsx";
+import MapErrorBoundary, { MapErrorFallback } from "../components/MapErrorBoundary.jsx";
 import MapAttribution from "../components/MapAttribution.jsx";
 import { createShelterMap } from "../map/shelter_map.js";
 import { loadShelters } from "../utils/shelter_loader.js";
@@ -53,7 +55,10 @@ import {
   getNetworkConnected,
   subscribeNetworkStatus,
 } from "../services/networkService.js";
-import { watchUserLocation } from "../services/locationService.js";
+import {
+  requestUserLocation,
+  watchUserLocation,
+} from "../services/locationService.js";
 import {
   fetchHazardZones,
   fetchAlerts,
@@ -61,6 +66,51 @@ import {
   fetchRegions,
   streamAssistantMessage,
 } from "../services/apiClient.js";
+import {
+  NEW_CHAT_DRAFT_KEY,
+  clearGuestSessionStorage,
+  createChatId,
+  deleteChat as removeChatFromList,
+  loadGuestDraft,
+  purgeLegacyLocalChatStorage,
+  renameChat as renameChatInList,
+  saveGuestDraft,
+  upsertChatMessages,
+} from "../utils/chatStorage.js";
+import {
+  createCloudChat,
+  deleteCloudChat,
+  deleteHomeLocation,
+  fetchCloudChats,
+  insertCloudMessages,
+  loginWithEmailOrUsername,
+  loginWithGoogle,
+  registerWithEmail,
+  saveHomeLocation,
+  sendPasswordResetEmail,
+  updateAccountPassword,
+  updateCloudChat,
+  updateCloudMessage,
+  updateUserProfile,
+  uploadGuestChatToCloud,
+} from "../services/accountService.js";
+import {
+  AMBULANCE_NUMBER,
+  EMERGENCY_NUMBER,
+  buildCallEmergencyStep,
+  buildDialerAction,
+  buildShareLocationAskPermission,
+  buildShareLocationDenied,
+  buildShareLocationDone,
+  buildShareLocationFromLandmark,
+  buildShareLocationReady,
+} from "../utils/quickReplyFlows.js";
+
+const WIRE_MESSAGE_LIMIT = 20_000;
+const EMERGENCY_TEXT_PATTERN =
+  /(?<![a-z0-9])(emergency help|need rescue|help me|save me|sos|trapped|drowning|injured|ambulance|bleeding|cannot move|can't move|cannot breathe|can't breathe|not breathing|chest pain|unconscious|heart attack|stroke|choking|dying|collapsed|life in danger|danger to life|serious injury|heavy bleeding|head injury|electrocuted|snake bite|snakebite|poison)(?![a-z0-9])/i;
+const MEDICAL_TEXT_PATTERN =
+  /(?<![a-z0-9])(injured|ambulance|bleeding|cannot breathe|can't breathe|not breathing|chest pain|unconscious|heart attack|stroke|choking|serious injury|heavy bleeding|head injury|snake bite|snakebite|poison)(?![a-z0-9])/i;
 
 function getShelterKey(shelter) {
   return shelter?.id ?? `${shelter?.name ?? "shelter"}-${shelter?.latitude ?? 0}-${shelter?.longitude ?? 0}`;
@@ -195,6 +245,15 @@ export default function MapPage({
   position,
   manualLocation,
   locationNotice = null,
+  authConfigured = false,
+  authUser = null,
+  authProfile = null,
+  recoveryMode = false,
+  authError = null,
+  onAuthProfileChange,
+  onClearRecoveryMode,
+  onClearAuthError,
+  onSignOut,
   onHomeClick,
   onChangeLocation,
   registerBackHandler,
@@ -254,11 +313,26 @@ export default function MapPage({
   );
   const [showSheltersPanel, setShowSheltersPanel] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [accountMode, setAccountMode] = useState("login");
   const [aiMessages, setAiMessages] = useState([]);
   const [aiLiveSteps, setAiLiveSteps] = useState([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
   const [aiExcludedIds, setAiExcludedIds] = useState([]);
+  const [aiSavedChats, setAiSavedChats] = useState([]);
+  const [aiActiveChatId, setAiActiveChatId] = useState(NEW_CHAT_DRAFT_KEY);
+  const [aiDraftsByChat, setAiDraftsByChat] = useState({});
+  const [aiStorageError, setAiStorageError] = useState(null);
+  const [guestSavePrompt, setGuestSavePrompt] = useState(false);
+  const aiSavedChatsRef = useRef([]);
+  const aiActiveChatIdRef = useRef(NEW_CHAT_DRAFT_KEY);
+  const aiDraftsRef = useRef({});
+  const aiFlowStateRef = useRef(null);
+  const aiMessagesRef = useRef([]);
+  const aiExcludedIdsRef = useRef([]);
+  const prevAuthUserIdRef = useRef(null);
+  const guestSnapshotRef = useRef(null);
   const [selectedShelter, setSelectedShelter] = useState(null);
   const [selectedShelterPoint, setSelectedShelterPoint] = useState(null);
   const [showSelectedShelterCard, setShowSelectedShelterCard] = useState(false);
@@ -282,6 +356,7 @@ export default function MapPage({
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeNotice, setRouteNotice] = useState(null);
   const [apBoundary, setApBoundary] = useState(null);
+  const [mapRuntimeError, setMapRuntimeError] = useState(false);
 
   const searchClient = useMemo(
     () =>
@@ -681,6 +756,10 @@ export default function MapPage({
         setShowSheltersPanel(false);
         return true;
       }
+      if (showAccount) {
+        setShowAccount(false);
+        return true;
+      }
       if (showAssistant) {
         setShowAssistant(false);
         return true;
@@ -707,6 +786,7 @@ export default function MapPage({
     searchClient,
     showAlerts,
     showSheltersPanel,
+    showAccount,
     showAssistant,
     showTelemetry,
     showSearchedPopup,
@@ -880,6 +960,7 @@ export default function MapPage({
     const offUserMarker = ctrl.onUserMarkerClick(() => {
       setShowSheltersPanel(false);
       setShowAssistant(false);
+      setShowAccount(false);
       setShowAlerts(false);
       setShowSearchedPopup(false);
       setShowPopup(true);
@@ -887,6 +968,7 @@ export default function MapPage({
     const offSearchedMarker = ctrl.onSearchedMarkerClick(() => {
       setShowSheltersPanel(false);
       setShowAssistant(false);
+      setShowAccount(false);
       setShowAlerts(false);
       setShowPopup(false);
       setShowTelemetry(false);
@@ -1114,6 +1196,7 @@ export default function MapPage({
     setShowAlerts(false);
     setSearchOpen(false);
     setShowSelectedShelterCard(true);
+    setShowAccount(false);
     mapCtrlRef.current?.focusShelter(shelter);
   }, []);
 
@@ -1172,6 +1255,7 @@ export default function MapPage({
     setShowTelemetry(false);
     setShowSearchedPopup(false);
     setShowSelectedShelterCard(true);
+    setShowAccount(false);
     mapCtrlRef.current?.focusShelter(shelter);
   }, []);
 
@@ -1216,6 +1300,7 @@ export default function MapPage({
     setShowTelemetry(false);
     setShowSearchedPopup(false);
     setShowSelectedShelterCard(true);
+    setShowAccount(false);
     mapCtrlRef.current?.focusShelter(shelter);
   }, []);
 
@@ -1258,7 +1343,12 @@ export default function MapPage({
       ctrl.setUserLocation(livePosition);
       return;
     }
-    ctrl.fitToContent();
+    try {
+      ctrl.fitToContent();
+    } catch (err) {
+      console.error("[MapPage] fitToContent error:", err);
+      setMapRuntimeError(true);
+    }
     const boundsValid =
       Boolean(apBoundary) ||
       (Array.isArray(hazardState.data?.zones?.gridCells?.features) &&
@@ -1316,6 +1406,7 @@ export default function MapPage({
       setShowTelemetry(false);
       setShowSheltersPanel(false);
       setShowAssistant(false);
+      setShowAccount(false);
       setShowAlerts(false);
       setShowSearchedPopup(true);
     }
@@ -1329,6 +1420,7 @@ export default function MapPage({
       mapCtrlRef.current.setUserLocation(livePosition, { pan: true });
       setShowSheltersPanel(false);
       setShowAssistant(false);
+      setShowAccount(false);
       setShowAlerts(false);
       setShowTelemetry(false);
       setShowPopup(true);
@@ -1340,36 +1432,426 @@ export default function MapPage({
   const aiLastShelterIdRef = useRef(null);
   const [aiMenuSignal, setAiMenuSignal] = useState(0);
 
-  function resetAssistantSession() {
+  useEffect(() => {
+    aiMessagesRef.current = aiMessages;
+  }, [aiMessages]);
+
+  useEffect(() => {
+    aiExcludedIdsRef.current = aiExcludedIds;
+  }, [aiExcludedIds]);
+
+  // Open the "Set new password" screen automatically on Supabase password recovery redirect.
+  useEffect(() => {
+    if (recoveryMode) {
+      setShowPopup(false);
+      setShowTelemetry(false);
+      setShowSheltersPanel(false);
+      setShowAssistant(false);
+      setShowAlerts(false);
+      setSearchOpen(false);
+      setAccountMode("reset");
+      setShowAccount(true);
+    }
+  }, [recoveryMode]);
+
+  // Open the Login screen with a clear message if returning from a failed Google sign-in.
+  useEffect(() => {
+    if (authError) {
+      setShowPopup(false);
+      setShowTelemetry(false);
+      setShowSheltersPanel(false);
+      setShowAssistant(false);
+      setShowAlerts(false);
+      setSearchOpen(false);
+      setAccountMode("login");
+      setShowAccount(true);
+    }
+  }, [authError]);
+
+  // Guest init: purge legacy localStorage chats and load ONLY same-visit draft from sessionStorage.
+  useEffect(() => {
+    purgeLegacyLocalChatStorage();
+    const guestDraft = loadGuestDraft();
+    if (guestDraft) {
+      const next = { [NEW_CHAT_DRAFT_KEY]: guestDraft };
+      aiDraftsRef.current = next;
+      setAiDraftsByChat(next);
+    }
+  }, []);
+
+  // React to optional login / logout transitions without ever auto-uploading guest chats.
+  useEffect(() => {
+    const prevId = prevAuthUserIdRef.current;
+    const nextId = authUser?.id || null;
+    if (prevId === nextId) return;
+    prevAuthUserIdRef.current = nextId;
+
+    if (nextId) {
+      // Transition: guest -> logged-in user
+      if (!prevId && aiMessagesRef.current.length > 0) {
+        guestSnapshotRef.current = {
+          messages: [...aiMessagesRef.current],
+          excludedShelterIds: [...aiExcludedIdsRef.current],
+          lastShelterId: aiLastShelterIdRef.current,
+          flowState: aiFlowStateRef.current,
+        };
+        setGuestSavePrompt(true);
+      } else {
+        guestSnapshotRef.current = null;
+        setGuestSavePrompt(false);
+      }
+      if (accountMode === "login" || accountMode === "register" || accountMode === "forgot") {
+        setShowAccount(false);
+      }
+
+      fetchCloudChats(nextId)
+        .then((chats) => {
+          if (prevAuthUserIdRef.current !== nextId) return;
+          aiSavedChatsRef.current = chats;
+          setAiSavedChats(chats);
+          setAiStorageError(null);
+        })
+        .catch((err) => {
+          if (prevAuthUserIdRef.current !== nextId) return;
+          setAiStorageError(err instanceof Error ? err.message : "Could not load chat history.");
+        });
+    } else {
+      // Transition: logged-in -> guest (wipe all user data from screen & device)
+      aiAbortRef.current?.abort();
+      aiRequestIdRef.current += 1;
+      aiSavedChatsRef.current = [];
+      setAiSavedChats([]);
+      aiActiveChatIdRef.current = NEW_CHAT_DRAFT_KEY;
+      setAiActiveChatId(NEW_CHAT_DRAFT_KEY);
+      aiDraftsRef.current = {};
+      setAiDraftsByChat({});
+      setAiMessages([]);
+      setAiExcludedIds([]);
+      aiLastShelterIdRef.current = null;
+      aiFlowStateRef.current = null;
+      setAiLiveSteps([]);
+      setAiLoading(false);
+      setAiError(null);
+      setAiStorageError(null);
+      setGuestSavePrompt(false);
+      guestSnapshotRef.current = null;
+      clearGuestSessionStorage();
+      purgeLegacyLocalChatStorage();
+    }
+  }, [authUser?.id, accountMode]);
+
+  const handleAiDraftChange = useCallback(
+    (nextText) => {
+      const key = aiActiveChatIdRef.current || NEW_CHAT_DRAFT_KEY;
+      const next = { ...aiDraftsRef.current };
+      if (typeof nextText === "string" && nextText.length > 0) {
+        next[key] = nextText;
+      } else {
+        delete next[key];
+      }
+      aiDraftsRef.current = next;
+      setAiDraftsByChat(next);
+
+      if (!authUser?.id) {
+        const res = saveGuestDraft(nextText);
+        if (!res.ok) {
+          setAiStorageError(res.error);
+        }
+      }
+    },
+    [authUser?.id]
+  );
+
+  const handleAiSelectChat = useCallback((chatId) => {
+    const target = aiSavedChatsRef.current.find((c) => c.id === chatId);
+    if (!target) return;
     aiAbortRef.current?.abort();
     aiRequestIdRef.current += 1;
-    aiLastShelterIdRef.current = null;
-    setAiMenuSignal(0);
-    setAiMessages([]);
+    aiActiveChatIdRef.current = target.id;
+    setAiActiveChatId(target.id);
+    setAiMessages(target.messages || []);
+    setAiExcludedIds(target.excludedShelterIds || []);
+    aiLastShelterIdRef.current = target.lastShelterId || null;
+    aiFlowStateRef.current = target.flowState || null;
     setAiLiveSteps([]);
     setAiLoading(false);
     setAiError(null);
+    setGuestSavePrompt(false);
+  }, []);
+
+  const handleAiNewChat = useCallback(() => {
+    aiAbortRef.current?.abort();
+    aiRequestIdRef.current += 1;
+    aiActiveChatIdRef.current = NEW_CHAT_DRAFT_KEY;
+    setAiActiveChatId(NEW_CHAT_DRAFT_KEY);
+    setAiMessages([]);
     setAiExcludedIds([]);
-  }
+    aiLastShelterIdRef.current = null;
+    aiFlowStateRef.current = null;
+    setAiLiveSteps([]);
+    setAiLoading(false);
+    setAiError(null);
+    setGuestSavePrompt(false);
+  }, []);
+
+  const handleAiRenameChat = useCallback(
+    async (chatId, newTitle) => {
+      const clean = String(newTitle || "").replace(/\s+/g, " ").trim();
+      if (!clean) return;
+      const next = renameChatInList(aiSavedChatsRef.current, chatId, clean);
+      aiSavedChatsRef.current = next;
+      setAiSavedChats(next);
+      if (!authUser?.id) return;
+      try {
+        await updateCloudChat(authUser.id, chatId, {
+          title: clean,
+          titleEdited: true,
+        });
+      } catch (err) {
+        setAiStorageError(err instanceof Error ? err.message : "Could not rename chat.");
+      }
+    },
+    [authUser?.id]
+  );
+
+  const handleAiDeleteChat = useCallback(
+    async (chatId) => {
+      const next = removeChatFromList(aiSavedChatsRef.current, chatId);
+      aiSavedChatsRef.current = next;
+      setAiSavedChats(next);
+      const nextDrafts = { ...aiDraftsRef.current };
+      delete nextDrafts[chatId];
+      aiDraftsRef.current = nextDrafts;
+      setAiDraftsByChat(nextDrafts);
+
+      if (aiActiveChatIdRef.current === chatId) {
+        if (next.length > 0) {
+          handleAiSelectChat(next[0].id);
+        } else {
+          handleAiNewChat();
+        }
+      }
+
+      if (!authUser?.id) return;
+      try {
+        await deleteCloudChat(authUser.id, chatId);
+      } catch (err) {
+        setAiStorageError(err instanceof Error ? err.message : "Could not delete chat.");
+      }
+    },
+    [authUser?.id, handleAiSelectChat, handleAiNewChat]
+  );
+
+  const handleSaveGuestChat = useCallback(async () => {
+    const snap = guestSnapshotRef.current;
+    if (!authUser?.id || !snap || !snap.messages?.length) {
+      setGuestSavePrompt(false);
+      return;
+    }
+    try {
+      const saved = await uploadGuestChatToCloud(authUser.id, snap);
+      const next = [saved, ...aiSavedChatsRef.current];
+      aiSavedChatsRef.current = next;
+      setAiSavedChats(next);
+      aiActiveChatIdRef.current = saved.id;
+      setAiActiveChatId(saved.id);
+      setAiMessages(saved.messages);
+      guestSnapshotRef.current = null;
+      setGuestSavePrompt(false);
+      clearGuestSessionStorage();
+      setAiStorageError(null);
+    } catch (err) {
+      setAiStorageError(
+        err instanceof Error ? err.message : "Could not save your guest chat to your account."
+      );
+    }
+  }, [authUser?.id]);
+
+  const handleDiscardGuestChat = useCallback(() => {
+    guestSnapshotRef.current = null;
+    setGuestSavePrompt(false);
+    clearGuestSessionStorage();
+    handleAiNewChat();
+  }, [handleAiNewChat]);
+
+  const ensureActiveChatId = useCallback(() => {
+    const current = aiActiveChatIdRef.current;
+    if (current && current !== NEW_CHAT_DRAFT_KEY) {
+      return current;
+    }
+    const newId = createChatId();
+    const existingDraft = aiDraftsRef.current[NEW_CHAT_DRAFT_KEY];
+    if (typeof existingDraft === "string" && existingDraft.length > 0) {
+      const nextDrafts = { ...aiDraftsRef.current, [newId]: existingDraft };
+      delete nextDrafts[NEW_CHAT_DRAFT_KEY];
+      aiDraftsRef.current = nextDrafts;
+      setAiDraftsByChat(nextDrafts);
+    }
+    aiActiveChatIdRef.current = newId;
+    setAiActiveChatId(newId);
+    return newId;
+  }, []);
+
+  const cloudChatMapRef = useRef(new Map());
+  const cloudMsgMapRef = useRef(new Map());
+
+  const appendAndSaveAiTurn = useCallback(
+    ({
+      chatId,
+      messagesToAppend = [],
+      replaceMessageId = null,
+      replacementMessage = null,
+      excludedShelterIds,
+      lastShelterId,
+      flowState,
+    }) => {
+      // Guest mode: keep active chat ONLY in memory (zero DB or localStorage writes).
+      if (!authUser?.id) {
+        setAiMessages((prev) => {
+          let next = [...prev];
+          if (replaceMessageId && replacementMessage) {
+            const idx = next.findIndex((m) => m.id === replaceMessageId);
+            if (idx >= 0) next[idx] = replacementMessage;
+            else next.push(replacementMessage);
+          }
+          if (messagesToAppend.length > 0) {
+            next = [...next, ...messagesToAppend];
+          }
+          return next;
+        });
+        if (flowState !== undefined) {
+          aiFlowStateRef.current = flowState;
+        }
+        return;
+      }
+
+      // Logged-in mode: update UI optimistically and auto-save to Supabase (RLS scoped).
+      const nextChats = upsertChatMessages(aiSavedChatsRef.current, {
+        chatId,
+        messagesToAppend,
+        replaceMessageId,
+        replacementMessage,
+        excludedShelterIds,
+        lastShelterId,
+        flowState,
+      });
+      aiSavedChatsRef.current = nextChats;
+      setAiSavedChats(nextChats);
+      const updated = nextChats.find((c) => c.id === chatId);
+      if (updated && aiActiveChatIdRef.current === chatId) {
+        setAiMessages(updated.messages);
+      }
+      if (flowState !== undefined) {
+        aiFlowStateRef.current = flowState;
+      }
+
+      const userId = authUser.id;
+      void (async () => {
+        try {
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            chatId
+          );
+          let cloudChatId = isUuid ? chatId : cloudChatMapRef.current.get(chatId) || null;
+          if (!cloudChatId) {
+            const created = await createCloudChat(userId, {
+              title: updated?.title || "New chat",
+              titleEdited: Boolean(updated?.titleEdited),
+              excludedShelterIds: updated?.excludedShelterIds || [],
+              lastShelterId: updated?.lastShelterId || null,
+              flowState: updated?.flowState || null,
+            });
+            cloudChatId = created.id;
+            cloudChatMapRef.current.set(chatId, cloudChatId);
+            // Swap local temp chat ID to canonical cloud UUID.
+            const swapped = aiSavedChatsRef.current.map((c) =>
+              c.id === chatId ? { ...c, id: cloudChatId } : c
+            );
+            aiSavedChatsRef.current = swapped;
+            setAiSavedChats(swapped);
+            if (aiActiveChatIdRef.current === chatId) {
+              aiActiveChatIdRef.current = cloudChatId;
+              setAiActiveChatId(cloudChatId);
+            }
+          } else {
+            await updateCloudChat(userId, cloudChatId, {
+              title: updated?.title,
+              titleEdited: updated?.titleEdited,
+              excludedShelterIds: updated?.excludedShelterIds,
+              lastShelterId: updated?.lastShelterId,
+              flowState: updated?.flowState,
+            });
+          }
+
+          if (replaceMessageId && replacementMessage) {
+            const mappedMsgId =
+              cloudMsgMapRef.current.get(replaceMessageId) ||
+              (/^[0-9a-f-]{36}$/i.test(replaceMessageId) ? replaceMessageId : null);
+            if (mappedMsgId) {
+              await updateCloudMessage(userId, mappedMsgId, replacementMessage);
+            }
+          }
+
+          if (messagesToAppend.length > 0) {
+            const inserted = await insertCloudMessages(userId, cloudChatId, messagesToAppend);
+            inserted.forEach((row, idx) => {
+              const localId = messagesToAppend[idx]?.id;
+              if (localId) cloudMsgMapRef.current.set(localId, row.id);
+            });
+          }
+          setAiStorageError(null);
+        } catch (err) {
+          setAiStorageError(
+            err instanceof Error ? err.message : "Could not sync chat to your account."
+          );
+        }
+      })();
+    },
+    [authUser?.id]
+  );
 
   function handleAssistantButtonClick() {
     setShowPopup(false);
     setShowTelemetry(false);
     setShowSheltersPanel(false);
+    setShowAccount(false);
     setShowAlerts(false);
     setSearchOpen(false);
-    setShowAssistant((prev) => {
-      const next = !prev;
-      // Always clear chat history each time AlertX AI opens (and on close).
-      resetAssistantSession();
-      return next;
-    });
+    setShowAssistant((prev) => !prev);
+  }
+
+  function handleOpenLoginPanel() {
+    setShowPopup(false);
+    setShowTelemetry(false);
+    setShowSheltersPanel(false);
+    setShowAssistant(false);
+    setShowAlerts(false);
+    setSearchOpen(false);
+    setAccountMode(authUser ? "profile" : "login");
+    setShowAccount(true);
+  }
+
+  function handleOpenProfilePanel() {
+    setShowPopup(false);
+    setShowTelemetry(false);
+    setShowSheltersPanel(false);
+    setShowAssistant(false);
+    setShowAlerts(false);
+    setSearchOpen(false);
+    setAccountMode("profile");
+    setShowAccount(true);
+  }
+
+  async function handleLogoutAction() {
+    await onSignOut?.();
+    setShowAccount(false);
+    setAccountMode("login");
   }
 
   function handleSheltersButtonClick() {
     setShowPopup(false);
     setShowTelemetry(false);
     setShowAssistant(false);
+    setShowAccount(false);
     setShowAlerts(false);
     setSearchOpen(false);
     setShowSheltersPanel((prev) => !prev);
@@ -1377,44 +1859,86 @@ export default function MapPage({
 
   const handleSendAssistantMessage = useCallback(
     async (text, { command = null } = {}) => {
+      const chatId = ensureActiveChatId();
+      const rawText = String(text ?? "");
+      const normalized = rawText
+        .slice(0, WIRE_MESSAGE_LIMIT)
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[^a-zA-Z0-9'\s.]/g, " ");
+      const isEmergency = command === "emergency" || EMERGENCY_TEXT_PATTERN.test(normalized);
+      const needsAmbulance = MEDICAL_TEXT_PATTERN.test(normalized);
+      const userPosition = livePosition || effectiveNearbyLocation || null;
+
+      // If the user is answering the "Share my location" landmark prompt (and not in an emergency),
+      // capture their landmark directly in the step-by-step flow.
+      if (
+        !command &&
+        !isEmergency &&
+        aiFlowStateRef.current?.flow === "share_location" &&
+        aiFlowStateRef.current?.step === "ask_landmark" &&
+        rawText.trim() !== ""
+      ) {
+        const userMsg = { id: `u-${Date.now()}`, role: "user", text: rawText };
+        const step = buildShareLocationFromLandmark(rawText, {
+          canNativeShare: typeof navigator !== "undefined" && typeof navigator.share === "function",
+        });
+        const assistantMsg = {
+          id: `a-${Date.now() + 1}`,
+          role: "assistant",
+          text: step.message.text,
+          actions: step.message.actions,
+          quickReplies: step.message.quickReplies,
+          progressSteps: [],
+        };
+        appendAndSaveAiTurn({
+          chatId,
+          messagesToAppend: [userMsg, assistantMsg],
+          flowState: step.flowState,
+        });
+        return;
+      }
+
       aiAbortRef.current?.abort();
       const controller = new AbortController();
       aiAbortRef.current = controller;
       const requestId = aiRequestIdRef.current + 1;
       aiRequestIdRef.current = requestId;
 
-      const normalized = String(text || "")
-        .replace(/[\u2018\u2019]/g, "'")
-        .replace(/[^a-zA-Z0-9'\s.]/g, " ");
-      const emergencyPattern =
-        /(?<![a-z0-9])(emergency help|need rescue|help me|save me|sos|trapped|drowning|injured|ambulance|bleeding|cannot move|can't move)(?![a-z0-9])/i;
-      const medicalPattern = /(?<![a-z0-9])(injured|ambulance|bleeding)(?![a-z0-9])/i;
-      const isEmergency = command === "emergency" || emergencyPattern.test(normalized);
-      const needsAmbulance = medicalPattern.test(normalized);
       const emergencyMsgId = isEmergency ? `em-${Date.now()}` : null;
-      const userPosition = livePosition || effectiveNearbyLocation || null;
+      const emergencyActions = isEmergency
+        ? [
+            buildDialerAction(EMERGENCY_NUMBER, "Open dialer (112)"),
+            ...(needsAmbulance
+              ? [buildDialerAction(AMBULANCE_NUMBER, "Open dialer (108)")]
+              : []),
+          ]
+        : [];
 
-      const userMsg = { id: `u-${Date.now()}`, role: "user", text };
+      const userMsg = { id: `u-${Date.now()}`, role: "user", text: rawText };
       const initialMessages = [userMsg];
       if (isEmergency) {
         initialMessages.push({
           id: emergencyMsgId,
           role: "assistant",
-          text: `${needsAmbulance ? "Call 112 now. For an ambulance, call 108." : "Call 112 now."}\n• Move to higher ground or a safe spot if possible.\n• Share your district/town or turn on GPS when online to look for nearby real OpenStreetMap shelters.`,
+          text: `${needsAmbulance ? "Call 112 now. For an ambulance, call 108." : "Call 112 now."}\n• Tap below to open your phone dialer. This app does not place calls automatically.\n• Move to higher ground or a safe spot if you can.\n• Share your town or GPS when online to look for nearby real OpenStreetMap shelters.`,
           warnings: [
             needsAmbulance
               ? "Medical emergency detected: call 112 now, and 108 for an ambulance."
               : "Emergency detected: call 112 immediately for rescue assistance.",
           ],
+          actions: emergencyActions,
           progressSteps: [],
         });
       }
 
-      setAiMessages((prev) => [...prev, ...initialMessages]);
+      appendAndSaveAiTurn({
+        chatId,
+        messagesToAppend: initialMessages,
+      });
       setAiLiveSteps([]);
       setAiError(null);
 
-      // Requirement: "Emergency help" shows "Call 112 now" immediately, even without internet or location.
+      // Requirement: "Emergency help" shows "Call 112 now" + dialer button immediately, even offline.
       if (isEmergency && (!isOnline || !userPosition)) {
         setAiLoading(false);
         return;
@@ -1437,7 +1961,7 @@ export default function MapPage({
 
       try {
         const res = await streamAssistantMessage({
-          message: text,
+          message: rawText.slice(0, WIRE_MESSAGE_LIMIT),
           command,
           position: userPosition,
           excludedShelterIds: aiExcludedIds,
@@ -1445,8 +1969,21 @@ export default function MapPage({
           signal: controller.signal,
           onStep: upsertStep,
         });
-        // Ignore late replies from older requests.
         if (aiRequestIdRef.current !== requestId) return;
+
+        const replyMentionsEmergency =
+          isEmergency ||
+          res.intent === "emergency" ||
+          res.intent === "unsupported_disaster" ||
+          res.intent === "medical_no_diagnose";
+        const replyActions = replyMentionsEmergency
+          ? [
+              buildDialerAction(EMERGENCY_NUMBER, "Open dialer (112)"),
+              ...(needsAmbulance || res.intent === "medical_no_diagnose"
+                ? [buildDialerAction(AMBULANCE_NUMBER, "Open dialer (108)")]
+                : []),
+            ]
+          : [];
 
         const assistantMsg = {
           id: emergencyMsgId || `a-${Date.now()}`,
@@ -1454,14 +1991,27 @@ export default function MapPage({
           text: res.reply || (isEmergency ? "Call 112 now." : "No response received."),
           progressSteps: Array.isArray(res.progressSteps) ? res.progressSteps : [],
           warnings: Array.isArray(res.warnings) ? res.warnings : [],
+          actions: replyActions,
         };
-        if (emergencyMsgId) {
-          setAiMessages((prev) =>
-            prev.map((m) => (m.id === emergencyMsgId ? assistantMsg : m))
-          );
-        } else {
-          setAiMessages((prev) => [...prev, assistantMsg]);
+
+        let nextExcluded = aiExcludedIds;
+        let nextLastShelterId = aiLastShelterIdRef.current;
+
+        if (res.chosenShelter?.id) {
+          nextLastShelterId = res.chosenShelter.id;
+          nextExcluded = aiExcludedIds.includes(res.chosenShelter.id)
+            ? aiExcludedIds
+            : [...aiExcludedIds, res.chosenShelter.id];
         }
+
+        appendAndSaveAiTurn({
+          chatId,
+          replaceMessageId: emergencyMsgId || null,
+          replacementMessage: emergencyMsgId ? assistantMsg : null,
+          messagesToAppend: emergencyMsgId ? [] : [assistantMsg],
+          excludedShelterIds: nextExcluded,
+          lastShelterId: nextLastShelterId,
+        });
 
         if (res.showMenu) {
           setAiMenuSignal((prev) => prev + 1);
@@ -1496,18 +2046,14 @@ export default function MapPage({
             mapCtrlRef.current?.focusShelter(res.chosenShelter);
           }
           if (res.chosenShelter.id) {
-            setAiExcludedIds((prev) =>
-              prev.includes(res.chosenShelter.id)
-                ? prev
-                : [...prev, res.chosenShelter.id]
-            );
+            setAiExcludedIds(nextExcluded);
           }
         }
       } catch (err) {
         if (err?.name === "AbortError" || aiRequestIdRef.current !== requestId) {
           return;
         }
-        // Keep the instant "Call 112 now" message visible on network errors during emergencies.
+        // Keep the instant "Call 112 now" + dialer button visible on network errors during emergencies.
         if (isEmergency) {
           return;
         }
@@ -1523,7 +2069,171 @@ export default function MapPage({
         }
       }
     },
-    [livePosition, effectiveNearbyLocation, aiExcludedIds, isOnline]
+    [
+      livePosition,
+      effectiveNearbyLocation,
+      aiExcludedIds,
+      isOnline,
+      ensureActiveChatId,
+      appendAndSaveAiTurn,
+    ]
+  );
+
+  const handleAiQuickReply = useCallback(
+    async (reply) => {
+      if (!reply?.id) return;
+      const chatId = ensureActiveChatId();
+      const now = Date.now();
+      const userMsg = { id: `u-${now}`, role: "user", text: reply.label };
+      const canNativeShare =
+        typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+      if (reply.id === "find_shelter") {
+        void handleSendAssistantMessage("Find nearest shelter", {
+          command: "find_shelter",
+        });
+        return;
+      }
+
+      if (
+        reply.id === "call_emergency" ||
+        reply.id === "safe_yes" ||
+        reply.id === "safe_no" ||
+        reply.id === "em_done"
+      ) {
+        const stepId =
+          reply.id === "call_emergency" ? "show_dialer" : reply.id;
+        const step = buildCallEmergencyStep(stepId);
+        appendAndSaveAiTurn({
+          chatId,
+          messagesToAppend: [
+            userMsg,
+            {
+              id: `a-${now + 1}`,
+              role: "assistant",
+              text: step.message.text,
+              actions: step.message.actions,
+              quickReplies: step.message.quickReplies,
+              progressSteps: [],
+            },
+          ],
+          flowState: step.flowState,
+        });
+        return;
+      }
+
+      if (reply.id === "share_location" || reply.id === "loc_retry") {
+        const step = buildShareLocationAskPermission();
+        appendAndSaveAiTurn({
+          chatId,
+          messagesToAppend: [
+            userMsg,
+            {
+              id: `a-${now + 1}`,
+              role: "assistant",
+              text: step.message.text,
+              actions: step.message.actions,
+              quickReplies: step.message.quickReplies,
+              progressSteps: [],
+            },
+          ],
+          flowState: step.flowState,
+        });
+        return;
+      }
+
+      if (reply.id === "loc_deny") {
+        const step = buildShareLocationDenied("Okay, I will not use GPS.");
+        appendAndSaveAiTurn({
+          chatId,
+          messagesToAppend: [
+            userMsg,
+            {
+              id: `a-${now + 1}`,
+              role: "assistant",
+              text: step.message.text,
+              actions: step.message.actions,
+              quickReplies: step.message.quickReplies,
+              progressSteps: [],
+            },
+          ],
+          flowState: step.flowState,
+        });
+        return;
+      }
+
+      if (reply.id === "loc_allow") {
+        appendAndSaveAiTurn({
+          chatId,
+          messagesToAppend: [userMsg],
+          flowState: { flow: "share_location", step: "fetching" },
+        });
+        setAiLoading(true);
+        const result = await requestUserLocation();
+        setAiLoading(false);
+        if (result.ok && result.position) {
+          setLivePosition(result.position);
+          const step = buildShareLocationReady(result.position, {
+            canNativeShare,
+          });
+          appendAndSaveAiTurn({
+            chatId,
+            messagesToAppend: [
+              {
+                id: `a-${Date.now()}`,
+                role: "assistant",
+                text: step.message.text,
+                actions: step.message.actions,
+                quickReplies: step.message.quickReplies,
+                progressSteps: [],
+              },
+            ],
+            flowState: step.flowState,
+          });
+        } else {
+          const reason =
+            result.errorCode === "PERMISSION_DENIED"
+              ? "Location permission was denied."
+              : result.message || "Could not get your location.";
+          const step = buildShareLocationDenied(reason);
+          appendAndSaveAiTurn({
+            chatId,
+            messagesToAppend: [
+              {
+                id: `a-${Date.now()}`,
+                role: "assistant",
+                text: step.message.text,
+                actions: step.message.actions,
+                quickReplies: step.message.quickReplies,
+                progressSteps: [],
+              },
+            ],
+            flowState: step.flowState,
+          });
+        }
+        return;
+      }
+
+      if (reply.id === "loc_done") {
+        const step = buildShareLocationDone();
+        appendAndSaveAiTurn({
+          chatId,
+          messagesToAppend: [
+            userMsg,
+            {
+              id: `a-${now + 1}`,
+              role: "assistant",
+              text: step.message.text,
+              actions: step.message.actions,
+              quickReplies: step.message.quickReplies,
+              progressSteps: [],
+            },
+          ],
+          flowState: step.flowState,
+        });
+      }
+    },
+    [ensureActiveChatId, appendAndSaveAiTurn, handleSendAssistantMessage]
   );
 
   function handleBellClick() {
@@ -1532,6 +2242,7 @@ export default function MapPage({
     setShowAlerts(nextOpen);
     setShowSheltersPanel(false);
     setShowAssistant(false);
+    setShowAccount(false);
     setShowPopup(false);
     setShowTelemetry(false);
     setSearchOpen(false);
@@ -1619,7 +2330,22 @@ export default function MapPage({
   return (
     <main className="map-screen map-screen--fullbleed">
       <div className="map-container map-container--fullbleed">
-        <div ref={mapContainerRef} className="map-canvas" />
+        <MapErrorBoundary onRetry={() => setMapRuntimeError(false)}>
+          <div ref={mapContainerRef} className="map-canvas" />
+          {mapRuntimeError && (
+            <MapErrorFallback
+              onRetry={() => {
+                setMapRuntimeError(false);
+                try {
+                  mapCtrlRef.current?.fitToContent();
+                } catch (err) {
+                  console.error("[MapPage] fitToContent retry error:", err);
+                  setMapRuntimeError(true);
+                }
+              }}
+            />
+          )}
+        </MapErrorBoundary>
 
         <TopBar
           brand="ALERTX"
@@ -1632,6 +2358,8 @@ export default function MapPage({
           searchNotice={searchNotice}
           unreadCount={unreadCount}
           alertsOpen={showAlerts}
+          user={authProfile || (authUser ? { id: authUser.id, email: authUser.email } : null)}
+          accountOpen={showAccount}
           onHomeClick={onHomeClick}
           onSearchToggle={(open) => {
             setSearchOpen(open);
@@ -1644,6 +2372,7 @@ export default function MapPage({
               setShowTelemetry(false);
               setShowAssistant(false);
               setShowSheltersPanel(false);
+              setShowAccount(false);
             }
           }}
           onSearchChange={(val) => {
@@ -1657,6 +2386,9 @@ export default function MapPage({
           onSearchSubmit={handlePlaceSearchSubmit}
           onSelectResult={handleSelectSearchResult}
           onBellClick={handleBellClick}
+          onLoginClick={handleOpenLoginPanel}
+          onProfileClick={handleOpenProfilePanel}
+          onLogoutClick={handleLogoutAction}
         />
 
         <div className="map-floating-banners">
@@ -1953,15 +2685,95 @@ export default function MapPage({
             liveSteps={aiLiveSteps}
             loading={aiLoading}
             error={aiError}
+            storageError={aiStorageError}
+            onDismissStorageError={() => setAiStorageError(null)}
             menuOpenSignal={aiMenuSignal}
+            draft={aiDraftsByChat[aiActiveChatId || NEW_CHAT_DRAFT_KEY] || ""}
+            onDraftChange={handleAiDraftChange}
+            isAuthenticated={Boolean(authUser)}
+            guestSavePrompt={guestSavePrompt}
+            onSaveGuestChat={handleSaveGuestChat}
+            onDiscardGuestChat={handleDiscardGuestChat}
+            savedChats={aiSavedChats}
+            draftsByChat={aiDraftsByChat}
+            activeChatId={aiActiveChatId}
+            onSelectChat={handleAiSelectChat}
+            onNewChat={handleAiNewChat}
+            onRenameChat={handleAiRenameChat}
+            onDeleteChat={handleAiDeleteChat}
+            onQuickReply={handleAiQuickReply}
             onSendMessage={handleSendAssistantMessage}
             onOpenShelterList={() => {
               setShowAssistant(false);
               setShowSheltersPanel(true);
             }}
             onClose={() => {
-              resetAssistantSession();
               setShowAssistant(false);
+            }}
+          />
+        )}
+
+        {showAccount && (
+          <AccountPanel
+            mode={accountMode}
+            configured={authConfigured}
+            profile={authProfile}
+            currentPosition={livePosition || effectiveNearbyLocation}
+            initialError={authError}
+            onClearInitialError={onClearAuthError}
+            onModeChange={(nextMode) => setAccountMode(nextMode)}
+            onLogin={async ({ identifier, password }) => {
+              await loginWithEmailOrUsername({ identifier, password });
+              setShowAccount(false);
+            }}
+            onGoogleLogin={async () => {
+              await loginWithGoogle();
+            }}
+            onRegister={async (payload) => {
+              const res = await registerWithEmail(payload);
+              if (!res.needsEmailVerification) {
+                setShowAccount(false);
+              }
+              return res;
+            }}
+            onForgotPassword={async (email) => {
+              await sendPasswordResetEmail(email);
+            }}
+            onResetPassword={async (newPwd, confirmPwd) => {
+              await updateAccountPassword(newPwd, confirmPwd);
+              onClearRecoveryMode?.();
+              setAccountMode(authUser ? "profile" : "login");
+            }}
+            onUpdateProfile={async ({ username, displayName }) => {
+              if (!authUser) throw new Error("You are not logged in.");
+              const updated = await updateUserProfile(authUser, {
+                username,
+                displayName,
+              });
+              onAuthProfileChange?.(updated);
+              return updated;
+            }}
+            onSaveHome={async ({ latitude, longitude, label }) => {
+              if (!authUser) throw new Error("You are not logged in.");
+              const updated = await saveHomeLocation(authUser, {
+                latitude,
+                longitude,
+                label,
+              });
+              onAuthProfileChange?.(updated);
+              return updated;
+            }}
+            onDeleteHome={async () => {
+              if (!authUser) throw new Error("You are not logged in.");
+              const updated = await deleteHomeLocation(authUser);
+              onAuthProfileChange?.(updated);
+              return updated;
+            }}
+            onLogout={handleLogoutAction}
+            onClose={() => {
+              if (accountMode === "reset") onClearRecoveryMode?.();
+              onClearAuthError?.();
+              setShowAccount(false);
             }}
           />
         )}

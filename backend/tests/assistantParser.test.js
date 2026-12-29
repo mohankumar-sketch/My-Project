@@ -302,4 +302,19 @@ describe("assistantParser (Phase 1)", () => {
     assert.equal(parseUserMessage("THANKS!", { placeDictionary: dictionary }).intent, INTENTS.THANKS);
     assert.equal(parseUserMessage("bye!!", { placeDictionary: dictionary }).intent, INTENTS.BYE);
   });
+
+  it("detects expanded danger-to-life emergencies and medical_no_diagnose queries", () => {
+    for (const msg of ["my dad can't breathe", "chest pain!", "he is unconscious", "snakebite"]) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.equal(r.intent, INTENTS.EMERGENCY, msg);
+      assert.equal(r.urgency, "critical", msg);
+      assert.equal(r.needsAmbulance, true, msg);
+    }
+
+    for (const msg of ["what medicine should I take?", "I have a fever and rash", "diagnose this pain"]) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.equal(r.intent, INTENTS.MEDICAL_NO_DIAGNOSE, msg);
+      assert.equal(r.urgency, "high", msg);
+    }
+  });
 });

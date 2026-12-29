@@ -56,4 +56,59 @@ describe("AlertxAiPanel menu & welcome note", () => {
       AI_MENU_COMMANDS.find((c) => c.label === "Emergency help")?.isEmergency
     ).toBe(true);
   });
+
+  it("hides History for guests and shows History + guest save prompt when authenticated", () => {
+    const guestHtml = renderToStaticMarkup(
+      createElement(AlertxAiPanel, {
+        isAuthenticated: false,
+        draft: "long draft text kept intact",
+      })
+    );
+
+    expect(guestHtml).toContain("<textarea");
+    expect(guestHtml).not.toContain("maxlength");
+    expect(guestHtml).not.toContain("maxLength");
+    expect(guestHtml).toContain("long draft text kept intact");
+    expect(guestHtml).not.toContain("Chat history");
+    expect(guestHtml).toContain("New chat");
+    expect(guestHtml).toContain("Call emergency");
+    expect(guestHtml).toContain("Share my location");
+
+    const authHtml = renderToStaticMarkup(
+      createElement(AlertxAiPanel, {
+        isAuthenticated: true,
+        guestSavePrompt: true,
+        storageError: "Could not sync chat to your account.",
+      })
+    );
+
+    expect(authHtml).toContain("Chat history");
+    expect(authHtml).toContain("Save your guest chat to your account?");
+    expect(authHtml).toContain("Could not sync chat to your account.");
+  });
+
+  it("renders tel:112 dialer link when a message includes a dial action", () => {
+    const html = renderToStaticMarkup(
+      createElement(AlertxAiPanel, {
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            text: "If there is danger to life, call 112 first.",
+            actions: [
+              {
+                type: "dial",
+                number: "112",
+                href: "tel:112",
+                label: "Open dialer (112)",
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    expect(html).toContain('href="tel:112"');
+    expect(html).toContain("Open dialer (112)");
+  });
 });

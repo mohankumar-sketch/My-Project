@@ -8,6 +8,7 @@ const TEST_SECRET = "unit-test-only-jwt-secret-key-do-not-use-in-prod";
 
 function buildTestServer({
   getJwtSecret = () => TEST_SECRET,
+  supabaseAuth,
   rateLimitOptions = {},
 } = {}) {
   const app = express();
@@ -17,6 +18,7 @@ function buildTestServer({
     createAuthRouter({
       userStore: createInMemoryUserStore(),
       getJwtSecret,
+      supabaseAuth,
       bcryptRounds: 4,
       rateLimitOptions,
     })
@@ -150,6 +152,75 @@ describe("JWT auth routes", () => {
       assert.equal(r1.status, 401);
       assert.equal(r2.status, 401);
       assert.equal(r3.status, 429);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("supports server-side username login without exposing emails and username availability check", async () => {
+    const mockSupabaseAuth = {
+      isConfigured: () => true,
+      async checkUsernameAvailable(username) {
+        return { ok: true, available: username.toLowerCase() !== "taken_user" };
+      },
+      async loginWithUsername({ username, password }) {
+        if (username === "hemanth_ap" && password === "StrongPass123!") {
+          return {
+            ok: true,
+            session: {
+              access_token: "acc-tok",
+              refresh_token: "ref-tok",
+              expires_in: 3600,
+              token_type: "bearer",
+            },
+            user: {
+              id: "uuid-1",
+              username: "hemanth_ap",
+              displayName: "Hemanth",
+              avatarUrl: null,
+            },
+          };
+        }
+        return { ok: false, status: 401, error: "Invalid username or password." };
+      },
+    };
+
+    const server = buildTestServer({
+      supabaseAuth: mockSupabaseAuth,
+      rateLimitOptions: { windowMs: 60_000, max: 50 },
+    });
+    try {
+      const addr = server.address();
+      const base = `http://127.0.0.1:${addr.port}/api/auth`;
+
+      const availTaken = await fetch(`${base}/username-available?username=taken_user`);
+      assert.equal(availTaken.status, 200);
+      assert.deepEqual(await availTaken.json(), { available: false });
+
+      const availFree = await fetch(`${base}/username-available?username=fresh_user`);
+      assert.equal(availFree.status, 200);
+      assert.deepEqual(await availFree.json(), { available: true });
+
+      const ok = await fetch(`${base}/login-username`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "hemanth_ap", password: "StrongPass123!" }),
+      });
+      assert.equal(ok.status, 200);
+      const okBody = await ok.json();
+      assert.equal(okBody.session.access_token, "acc-tok");
+      assert.equal(okBody.user.username, "hemanth_ap");
+      assert.equal("email" in okBody.user, false);
+
+      const bad = await fetch(`${base}/login-username`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "hemanth_ap", password: "WrongPassword" }),
+      });
+      assert.equal(bad.status, 401);
+      const badBody = await bad.json();
+      assert.equal(badBody.error, "Invalid username or password.");
+      assert.equal("email" in badBody, false);
     } finally {
       server.close();
     }
