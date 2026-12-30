@@ -1,7 +1,13 @@
-// Phase 1: Rule-based message parser for AlertX AI (no LLM, no API key).
-// Reads a user message and returns: intent, place, urgency, and specialNeeds.
-// Places are derived dynamically from loaded AP census and shelter district data
-// plus common short aliases (e.g. Konaseema, Nellore, Vizag).
+// Phase 1: Unicode-safe rule-based message parser for AlertX AI.
+// Keeps \p{L}, \p{M}, and \p{N} with the /u flag so Telugu and Hindi words stay unchanged.
+// Emergency rules (fire, injury, drowning, help) run FIRST in English, Telugu, and Hindi,
+// with negation checks so phrases like "no fire" or "అగ్ని లేదు" do not falsely trigger alerts.
+// No external LLM calls; optional local classifier hook lives in assistantActionRegistry.js.
+
+import {
+  ACTION_IDS,
+  validateActionList,
+} from "./assistantActionRegistry.js";
 
 export const MAX_MESSAGE_LENGTH = 2000;
 
@@ -14,8 +20,15 @@ export const INTENTS = Object.freeze({
   CHECK_HAZARD: "check_hazard",
   WEATHER_INFO: "weather_info",
   SHOW_ROUTE: "show_route",
+  OPEN_DIRECTIONS: "open_directions",
   ANOTHER_SHELTER: "another_shelter",
   FIND_SHELTER: "find_shelter",
+  SHOW_ALERTS: "show_alerts",
+  OPEN_TELEMETRY: "open_telemetry",
+  SWITCH_MAP_TYPE: "switch_map_type",
+  OPEN_HISTORY: "open_history",
+  SHARE_LOCATION: "share_location",
+  LOCATE_ON_MAP: "locate_on_map",
   CAPABILITIES: "capabilities",
   THANKS: "thanks",
   BYE: "bye",
@@ -29,6 +42,13 @@ export const ALLOWED_COMMANDS = Object.freeze([
   "find_shelter",
   "another_shelter",
   "show_route",
+  "open_directions",
+  "open_telemetry",
+  "show_alerts",
+  "switch_map_type",
+  "open_history",
+  "share_location",
+  "locate_on_map",
   "help",
 ]);
 
@@ -38,18 +58,35 @@ export const COMMAND_TO_INTENT = Object.freeze({
   find_shelter: INTENTS.FIND_SHELTER,
   another_shelter: INTENTS.ANOTHER_SHELTER,
   show_route: INTENTS.SHOW_ROUTE,
+  open_directions: INTENTS.OPEN_DIRECTIONS,
+  open_telemetry: INTENTS.OPEN_TELEMETRY,
+  show_alerts: INTENTS.SHOW_ALERTS,
+  switch_map_type: INTENTS.SWITCH_MAP_TYPE,
+  open_history: INTENTS.OPEN_HISTORY,
+  share_location: INTENTS.SHARE_LOCATION,
+  locate_on_map: INTENTS.LOCATE_ON_MAP,
   help: INTENTS.CAPABILITIES,
 });
 
+// ---- Multilingual emergency rules (run FIRST) ----
 const EMERGENCY_PHRASES = Object.freeze([
+  // English — help / SOS / rescue
   "emergency help",
   "need rescue",
   "help me",
   "save me",
   "sos",
-  "trapped",
+  "help",
+  // English — drowning / trapped
   "drowning",
+  "swept away",
+  "trapped",
+  "stuck in flood",
+  "can't get out",
+  "cannot get out",
+  // English — injury / medical emergency
   "injured",
+  "injury",
   "ambulance",
   "bleeding",
   "cannot move",
@@ -73,10 +110,94 @@ const EMERGENCY_PHRASES = Object.freeze([
   "snake bite",
   "snakebite",
   "poison",
+  // Telugu — help / drowning / injury
+  "సహాయం",
+  "సహాయం చేయండి",
+  "కాపాడండి",
+  "రక్షించండి",
+  "అత్యవసరం",
+  "మునిగిపోతున్న",
+  "మునిగిపోతున్నాను",
+  "మునిగిపోతున్నాడు",
+  "మునిగిపోతోంది",
+  "మునిగిపోతున్నారు",
+  "మునిగిపోయాడు",
+  "చిక్కుకున్నాను",
+  "చిక్కుకున్నాం",
+  "కొట్టుకుపోతున్న",
+  "కొట్టుకుపోతున్నాడు",
+  "గాయం",
+  "గాయపడ్డారు",
+  "గాయపడ్డాను",
+  "రక్తస్రావం",
+  "రక్తం వస్తోంది",
+  "అంబులెన్స్",
+  "ఛాతీ నొప్పి",
+  "అపస్మారక",
+  "శ్వాస తీసుకోలేకపోతున్నాను",
+  "శ్వాస తీసుకోవడం లేదు",
+  "శ్వాస ఆగిపోయింది",
+  "ఊపిరి ఆడటం లేదు",
+  "ఊపిరి తీసుకోవడం లేదు",
+  "పాము కాటు",
+  // Romanized Telugu (Tenglish) emergencies
+  "kapadandi",
+  "sahayam",
+  "munigipothunna",
+  "munigipothunnadu",
+  "chikkukunna",
+  "gayalu",
+  "raktham",
+  // Hindi — help / drowning / injury
+  "मदद",
+  "मदद करो",
+  "बचाओ",
+  "बचाइए",
+  "आपातकाल",
+  "इमरजेंसी",
+  "डूब रहा",
+  "डूब रही",
+  "डूब रहे",
+  "डूबने",
+  "फंस गया",
+  "फंस गई",
+  "फंस गए",
+  "बह रहा",
+  "घायल",
+  "चोट",
+  "चोट लगी",
+  "खून बह रहा",
+  "खून",
+  "एम्बुलेंस",
+  "सीने में दर्द",
+  "बेहोश",
+  "सांस नहीं",
+  "सांस नहीं ले रहा",
+  "सांस नहीं ले रही",
+  "सांप काट",
+  // Romanized Hindi (Hinglish) emergencies
+  "bachao",
+  "bachaao",
+  "bachaiye",
+  "madad",
+  "madad karo",
+  "doob raha",
+  "doob rahi",
+  "doob rahe",
+  "phans gaya",
+  "phans gayi",
+  "fans gaya",
+  "ghayal",
+  "chot lagi",
+  "khoon beh",
+  "saans nahi",
+  "saans nahi le raha",
 ]);
 
 const MEDICAL_EMERGENCY_PHRASES = Object.freeze([
+  // English
   "injured",
+  "injury",
   "ambulance",
   "bleeding",
   "cannot breathe",
@@ -93,6 +214,114 @@ const MEDICAL_EMERGENCY_PHRASES = Object.freeze([
   "snake bite",
   "snakebite",
   "poison",
+  // Telugu
+  "గాయం",
+  "గాయపడ్డారు",
+  "గాయపడ్డాను",
+  "రక్తస్రావం",
+  "రక్తం వస్తోంది",
+  "అంబులెన్స్",
+  "ఛాతీ నొప్పి",
+  "అపస్మారక",
+  "శ్వాస తీసుకోలేకపోతున్నాను",
+  "శ్వాస తీసుకోవడం లేదు",
+  "శ్వాస ఆగిపోయింది",
+  "ఊపిరి ఆడటం లేదు",
+  "ఊపిరి తీసుకోవడం లేదు",
+  "పాము కాటు",
+  "gayalu",
+  "raktham",
+  // Hindi
+  "घायल",
+  "चोट",
+  "चोट लगी",
+  "खून बह रहा",
+  "खून",
+  "एम्बुलेंस",
+  "सीने में दर्द",
+  "बेहोश",
+  "सांस नहीं",
+  "सांस नहीं ले रहा",
+  "सांस नहीं ले रही",
+  "सांप काट",
+  "ghayal",
+  "chot lagi",
+  "khoon beh",
+  "saans nahi",
+  "saans nahi le raha",
+]);
+
+const UNSUPPORTED_DISASTER_PHRASES = Object.freeze([
+  // English
+  "fire",
+  "wildfire",
+  "earthquake",
+  "quake",
+  // Telugu
+  "అగ్ని",
+  "మంటలు",
+  "నిప్పు",
+  "భూకంపం",
+  // Romanized Telugu (Tenglish)
+  "mantalu",
+  "nippu",
+  "agni",
+  "bhookampam",
+  // Hindi
+  "आग",
+  "अग्नि",
+  "भूकंप",
+  // Romanized Hindi (Hinglish)
+  "aag",
+  "aag lagi",
+  "aag lagi hai",
+  "bhukamp",
+]);
+
+// Phrases that inherently express danger via negation — must NEVER be suppressed as negated.
+const SELF_NEGATED_EMERGENCY_PHRASES = Object.freeze(
+  new Set([
+    "not breathing",
+    "cannot breathe",
+    "can't breathe",
+    "cannot move",
+    "can't move",
+    "can't get out",
+    "cannot get out",
+    "శ్వాస తీసుకోలేకపోతున్నాను",
+    "శ్వాస తీసుకోవడం లేదు",
+    "ఊపిరి ఆడటం లేదు",
+    "ఊపిరి తీసుకోవడం లేదు",
+    "सांस नहीं",
+    "सांस नहीं ले रहा",
+    "सांस नहीं ले रही",
+    "saans nahi",
+    "saans nahi le raha",
+  ])
+);
+
+// Post-term negation patterns (strictly scoped to Telugu & Hindi post-verbal negation
+// so phrases like English "the fire is not stopping" are NOT wrongly negated).
+const POST_TERM_NEGATION_PATTERNS = Object.freeze([
+  // Telugu post-verbal negations
+  /^\s*(?:లేదు|కాదు|కాలేదు|అవసరం\s+లేదు|లేవు|పడలేదు|పోవడం\s+లేదు|పోవట్లేదు)(?![\p{L}\p{M}\p{N}])/u,
+  // Hindi post-verbal negations
+  /^\s*(?:नहीं|नही|मत|न\s+है|नहीं\s+है|नहीं\s+लगी|नहीं\s+चाहिए|नहीं\s+रहा|नहीं\s+रही)(?![\p{L}\p{M}\p{N}])/u,
+  // Romanized Hinglish / Tenglish negations
+  /^\s*(?:nahi|nahin|nahi\s+hai|ledu|kaadu|kaledu)(?![\p{L}\p{M}\p{N}])/iu,
+]);
+
+// Non-emergency phrases containing "help" or "fire" (e.g. "how can you help", "fire safety tips").
+const SAFE_CONTEXT_HELP_PHRASES = Object.freeze([
+  "what can you do",
+  "how can you help",
+  "how do you help",
+  "can you help me find",
+  "help me find",
+  "fire safety",
+  "fire drill",
+  "అగ్ని భద్రత",
+  "आग से सुरक्षा",
 ]);
 
 const MEDICAL_NO_DIAGNOSE_PHRASES = Object.freeze([
@@ -130,13 +359,12 @@ const SPECIAL_NEEDS_PHRASES = Object.freeze([
   "pregnant",
   "disabled",
   "wheelchair",
-]);
-
-const UNSUPPORTED_DISASTER_PHRASES = Object.freeze([
-  "fire",
-  "wildfire",
-  "earthquake",
-  "quake",
+  "వృద్ధులు",
+  "పిల్లలు",
+  "గర్భిణి",
+  "बुजुर्ग",
+  "बच्चा",
+  "गर्भवती",
 ]);
 
 const SAFETY_GUIDE_RULES = Object.freeze([
@@ -172,25 +400,49 @@ const CHECK_HAZARD_PHRASES = Object.freeze([
   "am i safe",
   "any flood here",
   "cyclone warning",
+  "ప్రమాదం",
+  "ప్రమాద జోన్",
+  "ఇక్కడ సురక్షితమా",
+  "खतरा",
+  "क्या यह सुरक्षित है",
+  "जोखिम",
 ]);
 
 const WEATHER_INFO_RULES = Object.freeze([
-  { field: "rain", phrases: ["rain", "rainfall", "precipitation"] },
-  { field: "wind", phrases: ["wind", "wind speed", "gust", "gusts"] },
-  { field: "pressure", phrases: ["pressure", "atmospheric pressure"] },
-  { field: "elevation", phrases: ["elevation", "altitude"] },
+  { field: "rain", phrases: ["rain", "rainfall", "precipitation", "వర్షం", "बारिश"] },
+  { field: "wind", phrases: ["wind", "wind speed", "gust", "gusts", "గాలి", "हवा"] },
+  { field: "pressure", phrases: ["pressure", "atmospheric pressure", "పీడనం", "दबाव"] },
+  { field: "elevation", phrases: ["elevation", "altitude", "ఎత్తు", "ऊंचाई"] },
 ]);
 
 const SHOW_ROUTE_PHRASES = Object.freeze([
   "show route",
   "show the route",
   "route to shelter",
+  "route there",
   "get route",
   "draw route",
-  "directions",
   "how to reach",
   "how to get there",
   "route",
+  "directions",
+  "మార్గం",
+  "దారి చూపు",
+  "రాస్తా",
+  "रास्ता",
+  "मार्ग",
+  "रूट",
+]);
+
+const OPEN_DIRECTIONS_PHRASES = Object.freeze([
+  "open directions",
+  "navigate",
+  "google maps",
+  "turn by turn",
+  "దిశలు",
+  "నావిగేట్",
+  "दिशा-निर्देश",
+  "नेविगेट",
 ]);
 
 const ANOTHER_SHELTER_PHRASES = Object.freeze([
@@ -205,6 +457,70 @@ const ANOTHER_SHELTER_PHRASES = Object.freeze([
   "blocked road",
   "another",
   "next",
+  "మరొక ఆశ్రయం",
+  "వేరే ఆశ్రయం",
+  "दूसरा आश्रय",
+  "अन्य शेल्टर",
+]);
+
+const SHOW_ALERTS_PHRASES = Object.freeze([
+  "show alerts",
+  "open alerts",
+  "alerts",
+  "imd alerts",
+  "warnings",
+  "హెచ్చరికలు",
+  "అలర్ట్",
+  "अलर्ट",
+  "चेतावनी",
+]);
+
+const OPEN_TELEMETRY_PHRASES = Object.freeze([
+  "live telemetry",
+  "open telemetry",
+  "telemetry",
+  "live readings",
+  "లైవ్ డేటా",
+  "టెలిమెట్రీ",
+  "लाइव डेटा",
+  "टेलीमेट्री",
+]);
+
+const OPEN_HISTORY_PHRASES = Object.freeze([
+  "chat history",
+  "open history",
+  "show history",
+  "past chats",
+  "history",
+  "చాట్ హిస్టరీ",
+  "పాత చాట్లు",
+  "चैट हिस्ट्री",
+  "पुराने चैट",
+]);
+
+const SHARE_LOCATION_PHRASES = Object.freeze([
+  "share my location",
+  "share location",
+  "send my location",
+  "నా లొకేషన్ షేర్",
+  "లొకేషన్ పంపు",
+  "लोकेशन शेयर",
+  "मेरा स्थान साझा",
+]);
+
+const LOCATE_ON_MAP_PHRASES = Object.freeze([
+  "locate on map",
+  "show on map",
+  "find on map",
+  "zoom to",
+  "మ్యాప్‌లో చూపు",
+  "मैप पर दिखाओ",
+]);
+
+const SWITCH_MAP_RULES = Object.freeze([
+  { mapType: "satellite", phrases: ["satellite view", "satellite map", "satellite", "శాటిలైట్", "ఉపగ్రహ", "सैटेलाइट"] },
+  { mapType: "windy", phrases: ["windy view", "windy map", "switch to windy", "open windy", "windy", "విండీ", "विंडी"] },
+  { mapType: "standard", phrases: ["standard view", "standard map", "normal map", "default map", "స్టాండర్డ్", "सामान्य मैप", "स्टैंडर्ड"] },
 ]);
 
 const CAPABILITIES_PHRASES = Object.freeze([
@@ -219,6 +535,9 @@ const THANKS_PHRASES = Object.freeze([
   "thank you",
   "thx",
   "tysm",
+  "ధన్యవాదాలు",
+  "धन्यवाद",
+  "शुक्रिया",
 ]);
 
 const BYE_PHRASES = Object.freeze([
@@ -228,6 +547,7 @@ const BYE_PHRASES = Object.freeze([
 ]);
 
 const DISASTER_OR_SHELTER_PHRASES = Object.freeze([
+  // English
   "flood",
   "floods",
   "flooding",
@@ -239,13 +559,31 @@ const DISASTER_OR_SHELTER_PHRASES = Object.freeze([
   "rain",
   "shelter",
   "shelters",
+  "safe shelter",
+  "safe shelters",
   "relief camp",
   "evacuate",
   "evacuation",
   "safe place",
   "refuge",
-  "route",
   "nearest",
+  // Telugu
+  "ఆశ్రయం",
+  "ఆశ్రయాలు",
+  "సురక్షిత ఆశ్రయం",
+  "సురక్షిత ఆశ్రయాలు",
+  "షెల్టర్",
+  "వరద",
+  "తుఫాను",
+  "పునరావాసం",
+  // Hindi
+  "आश्रय",
+  "सुरक्षित आश्रय",
+  "शेल्टर",
+  "राहत शिविर",
+  "बाढ़",
+  "चक्रवात",
+  "तूफान",
 ]);
 
 const GREETING_PHRASES = Object.freeze([
@@ -256,35 +594,73 @@ const GREETING_PHRASES = Object.freeze([
   "good morning",
   "good afternoon",
   "good evening",
+  "నమస్కారం",
+  "नमस्ते",
 ]);
 
-// Common short names mapped strictly to canonical AP district names when present in data.
+// Short English, Telugu, and Hindi aliases mapped strictly to canonical AP district names.
 const SHORT_DISTRICT_ALIASES = Object.freeze([
   { alias: "konaseema", canonical: "Dr. B.R. Ambedkar Konaseema" },
   { alias: "ambedkar konaseema", canonical: "Dr. B.R. Ambedkar Konaseema" },
+  { alias: "కోనసీమ", canonical: "Dr. B.R. Ambedkar Konaseema" },
+  { alias: "कोनसीमा", canonical: "Dr. B.R. Ambedkar Konaseema" },
   { alias: "spsr nellore", canonical: "Sri Potti Sriramulu Nellore" },
   { alias: "sps nellore", canonical: "Sri Potti Sriramulu Nellore" },
   { alias: "nellore", canonical: "Sri Potti Sriramulu Nellore" },
+  { alias: "నెల్లూరు", canonical: "Sri Potti Sriramulu Nellore" },
+  { alias: "नेल्लोर", canonical: "Sri Potti Sriramulu Nellore" },
   { alias: "vizag", canonical: "Visakhapatnam" },
   { alias: "visakha", canonical: "Visakhapatnam" },
+  { alias: "విశాఖపట్నం", canonical: "Visakhapatnam" },
+  { alias: "విశాఖ", canonical: "Visakhapatnam" },
+  { alias: "వైజాగ్", canonical: "Visakhapatnam" },
+  { alias: "विशाखापत्तनम", canonical: "Visakhapatnam" },
+  { alias: "विजाग", canonical: "Visakhapatnam" },
+  { alias: "కాకినాడ", canonical: "Kakinada" },
+  { alias: "काकीनाडा", canonical: "Kakinada" },
+  { alias: "శ్రీకాకుళం", canonical: "Srikakulam" },
+  { alias: "श्रीकाकुलम", canonical: "Srikakulam" },
+  { alias: "కృష్ణ", canonical: "Krishna" },
+  { alias: "कृष्णा", canonical: "Krishna" },
+  { alias: "బాపట్ల", canonical: "Bapatla" },
+  { alias: "बापटला", canonical: "Bapatla" },
+  { alias: "ప్రకాశం", canonical: "Prakasam" },
+  { alias: "प्रकासम", canonical: "Prakasam" },
+  { alias: "అనకాపల్లి", canonical: "Anakapalli" },
+  { alias: "अनकापल्ली", canonical: "Anakapalli" },
 ]);
 
 function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function normalizeInput(rawMessage) {
+/**
+ * Unicode-safe normalizer preserving ALL letters (\p{L}), combining marks /
+ * vowel signs / virama (\p{M}), and numbers (\p{N}) with the /u flag so Telugu
+ * and Hindi words remain completely unchanged.
+ */
+export function normalizeInput(rawMessage) {
   if (typeof rawMessage !== "string") return "";
   return rawMessage
     .slice(0, MAX_MESSAGE_LENGTH)
-    .replace(/[\u2018\u2019]/g, "'") // curly apostrophes -> straight '
-    .replace(/[^a-zA-Z0-9'\s.]/g, " ") // ignore extra punctuation (!, ?, commas, etc.)
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[^\p{L}\p{M}\p{N}'\s.]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+export function detectLanguage(rawMessage) {
+  const s = String(rawMessage || "");
+  if (/[\u0C00-\u0C7F]/u.test(s)) return "te";
+  if (/[\u0900-\u097F]/u.test(s)) return "hi";
+  return "en";
+}
+
 function buildWholeWordRegex(phrase) {
-  return new RegExp(`(?<![a-z0-9])${escapeRegExp(phrase)}(?![a-z0-9])`, "i");
+  return new RegExp(
+    `(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(phrase)}(?![\\p{L}\\p{M}\\p{N}])`,
+    "iu"
+  );
 }
 
 function findMatchingPhrases(text, phrases) {
@@ -295,6 +671,70 @@ function findMatchingPhrases(text, phrases) {
     }
   }
   return hits;
+}
+
+function splitIntoClauses(rawMessage) {
+  return String(rawMessage || "")
+    .slice(0, MAX_MESSAGE_LENGTH)
+    .replace(/[\u2018\u2019]/g, "'")
+    .split(/(?:[,.!?;]|(?<![\p{L}\p{M}\p{N}])(?:but|however|except|కానీ|लेकिन|पर)(?![\p{L}\p{M}\p{N}]))/iu)
+    .map((c) => normalizeInput(c))
+    .filter(Boolean);
+}
+
+function isPhraseNegatedInClause(clause, phrase) {
+  if (SELF_NEGATED_EMERGENCY_PHRASES.has(phrase.toLowerCase())) {
+    return false;
+  }
+  const re = buildWholeWordRegex(phrase);
+  const match = re.exec(clause);
+  if (!match) return false;
+  const before = clause.slice(0, match.index);
+  const after = clause.slice(match.index + match[0].length);
+  // Prefix negation directly before term (English / Hinglish / Hindi "नहीं")
+  if (/(?<![\p{L}\p{M}\p{N}])(?:no|not|never|without|don't|dont|do not|didn't|did not|isn't|is not|aren't|are not|none|false alarm|just asking about|asking about|tips for|safety about|koi\s+nahi|nahi|nahin)\s+(?:a\s+|an\s+|any\s+|real\s+|in\s+|me\s+|need\s+|have\s+|being\s+)?$/iu.test(before)) {
+    return true;
+  }
+  // Post-term negation (strictly anchored immediately after the matched phrase).
+  // Never match English "is not stopping" as negating "fire".
+  if (POST_TERM_NEGATION_PATTERNS.some((p) => p.test(after))) {
+    return true;
+  }
+  if (/^\s*(?:is\s+not\s+(?:a\s+fire|real|true|happening)|isn't\s+(?:real|true|happening)|is\s+false|has\s+stopped|is\s+over|was\s+fake|is\s+a\s+drill|drill|safety|tips|info|information)\b/iu.test(after)) {
+    return true;
+  }
+  return false;
+}
+
+function findUnnegatedEmergencyPhrases(rawMessage, phrases) {
+  const clauses = splitIntoClauses(rawMessage);
+  const active = new Set();
+  const negated = new Set();
+
+  for (const clause of clauses) {
+    // Strip benign help/safety phrases inside the clause so "help me find a shelter" isn't treated as SOS.
+    let scrubbed = clause;
+    for (const safePhrase of SAFE_CONTEXT_HELP_PHRASES) {
+      scrubbed = scrubbed.replace(
+        new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(safePhrase)}(?![\\p{L}\\p{M}\\p{N}])`, "giu"),
+        " "
+      );
+    }
+
+    for (const phrase of phrases) {
+      if (!buildWholeWordRegex(phrase).test(scrubbed)) continue;
+      if (isPhraseNegatedInClause(scrubbed, phrase)) {
+        negated.add(phrase);
+      } else {
+        active.add(phrase);
+      }
+    }
+  }
+
+  return {
+    active: [...active],
+    negated: [...negated],
+  };
 }
 
 export function buildPlaceDictionary({
@@ -337,7 +777,6 @@ export function buildPlaceDictionary({
     }
   }
 
-  // Match longest place names first so full names match before shorter substrings.
   patterns.sort((a, b) => b.term.length - a.term.length);
   return patterns;
 }
@@ -355,13 +794,71 @@ export function matchKnownPlaces(text, placeDictionary = []) {
   return [...found];
 }
 
+function buildProposedActions({ intent, place, mapType, needsAmbulance }) {
+  const raw = [];
+  if (intent === INTENTS.EMERGENCY) {
+    raw.push({ id: ACTION_IDS.CALL_EMERGENCY, params: { number: "112" } });
+    if (needsAmbulance) {
+      raw.push({ id: ACTION_IDS.CALL_EMERGENCY, params: { number: "108" } });
+    }
+    raw.push({ id: ACTION_IDS.SHARE_LOCATION, params: {} });
+  } else if (intent === INTENTS.UNSUPPORTED_DISASTER) {
+    raw.push({ id: ACTION_IDS.CALL_EMERGENCY, params: { number: "112" } });
+  } else if (intent === INTENTS.FIND_SHELTER || intent === INTENTS.ANOTHER_SHELTER) {
+    raw.push({
+      id: ACTION_IDS.LIST_SHELTERS,
+      params: place ? { district: place } : { useGps: true },
+    });
+  } else if (intent === INTENTS.SHOW_ROUTE) {
+    raw.push({
+      id: ACTION_IDS.SHOW_ROUTE,
+      params: place ? { district: place } : { useLastPlace: true },
+    });
+  } else if (intent === INTENTS.OPEN_DIRECTIONS) {
+    raw.push({
+      id: ACTION_IDS.OPEN_DIRECTIONS,
+      params: { useLastPlace: true },
+    });
+  } else if (intent === INTENTS.CHECK_HAZARD) {
+    raw.push({
+      id: ACTION_IDS.CHECK_HAZARD,
+      params: place ? { district: place } : { useGps: true },
+    });
+  } else if (intent === INTENTS.OPEN_TELEMETRY || intent === INTENTS.WEATHER_INFO) {
+    raw.push({
+      id: ACTION_IDS.OPEN_TELEMETRY,
+      params: place ? { district: place } : { useGps: true },
+    });
+  } else if (intent === INTENTS.SHOW_ALERTS) {
+    raw.push({
+      id: ACTION_IDS.SHOW_ALERTS,
+      params: place ? { district: place } : {},
+    });
+  } else if (intent === INTENTS.SWITCH_MAP_TYPE && mapType) {
+    raw.push({
+      id: ACTION_IDS.SWITCH_MAP_TYPE,
+      params: { mapType },
+    });
+  } else if (intent === INTENTS.OPEN_HISTORY) {
+    raw.push({ id: ACTION_IDS.OPEN_HISTORY, params: {} });
+  } else if (intent === INTENTS.SHARE_LOCATION) {
+    raw.push({ id: ACTION_IDS.SHARE_LOCATION, params: {} });
+  } else if (intent === INTENTS.LOCATE_ON_MAP) {
+    raw.push({
+      id: ACTION_IDS.LOCATE_ON_MAP,
+      params: place ? { district: place } : { useGps: true },
+    });
+  }
+  return validateActionList(raw);
+}
+
 export function parseUserMessage(
   rawMessage,
   { censusDistricts = [], shelterDistricts = [], placeDictionary, command = null } = {}
 ) {
+  const language = detectLanguage(rawMessage);
   const normalizedText = normalizeInput(rawMessage);
   const specialNeeds = findMatchingPhrases(normalizedText, SPECIAL_NEEDS_PHRASES);
-  const medicalTerms = findMatchingPhrases(normalizedText, MEDICAL_EMERGENCY_PHRASES);
   const normalizedCommand =
     typeof command === "string" && Object.hasOwn(COMMAND_TO_INTENT, command.trim().toLowerCase())
       ? command.trim().toLowerCase()
@@ -370,14 +867,18 @@ export function parseUserMessage(
   if (normalizedText === "" && !normalizedCommand) {
     return {
       intent: INTENTS.GREETING,
+      language,
       place: null,
       matchedPlaces: [],
       urgency: "low",
       specialNeeds: [],
       emergencyTerms: [],
+      negatedEmergencyTerms: [],
       needsAmbulance: false,
       safetyTopic: null,
       weatherFields: [],
+      mapType: null,
+      proposedActions: [],
       command: null,
       normalizedText: "",
     };
@@ -389,14 +890,20 @@ export function parseUserMessage(
       : buildPlaceDictionary({ censusDistricts, shelterDistricts });
 
   const matchedPlaces = matchKnownPlaces(normalizedText, dictionary);
-  const emergencyTerms = findMatchingPhrases(normalizedText, EMERGENCY_PHRASES);
+  const place = matchedPlaces.length === 1 ? matchedPlaces[0] : null;
+
+  // Emergencies run FIRST (with negation checks per clause).
+  const emergencyCheck = findUnnegatedEmergencyPhrases(rawMessage, EMERGENCY_PHRASES);
+  const medicalCheck = findUnnegatedEmergencyPhrases(rawMessage, MEDICAL_EMERGENCY_PHRASES);
+  const unsupportedCheck = findUnnegatedEmergencyPhrases(rawMessage, UNSUPPORTED_DISASTER_PHRASES);
+
+  const emergencyTerms = emergencyCheck.active;
+  const negatedEmergencyTerms = [
+    ...new Set([...emergencyCheck.negated, ...unsupportedCheck.negated]),
+  ];
   const medicalNoDiagnoseTerms = findMatchingPhrases(
     normalizedText,
     MEDICAL_NO_DIAGNOSE_PHRASES
-  );
-  const unsupportedTerms = findMatchingPhrases(
-    normalizedText,
-    UNSUPPORTED_DISASTER_PHRASES
   );
   const safetyMatch = SAFETY_GUIDE_RULES.find(
     (rule) => findMatchingPhrases(normalizedText, rule.phrases).length > 0
@@ -406,6 +913,15 @@ export function parseUserMessage(
   const weatherFields = WEATHER_INFO_RULES.filter(
     (rule) => findMatchingPhrases(normalizedText, rule.phrases).length > 0
   ).map((rule) => rule.field);
+  const showAlertsTerms = findMatchingPhrases(normalizedText, SHOW_ALERTS_PHRASES);
+  const openTelemetryTerms = findMatchingPhrases(normalizedText, OPEN_TELEMETRY_PHRASES);
+  const openHistoryTerms = findMatchingPhrases(normalizedText, OPEN_HISTORY_PHRASES);
+  const shareLocationTerms = findMatchingPhrases(normalizedText, SHARE_LOCATION_PHRASES);
+  const locateTerms = findMatchingPhrases(normalizedText, LOCATE_ON_MAP_PHRASES);
+  const switchMapMatch = SWITCH_MAP_RULES.find(
+    (rule) => findMatchingPhrases(normalizedText, rule.phrases).length > 0
+  );
+  const openDirectionsTerms = findMatchingPhrases(normalizedText, OPEN_DIRECTIONS_PHRASES);
   const showRouteTerms = findMatchingPhrases(normalizedText, SHOW_ROUTE_PHRASES);
   const anotherShelterTerms = findMatchingPhrases(
     normalizedText,
@@ -419,31 +935,45 @@ export function parseUserMessage(
     normalizedText,
     DISASTER_OR_SHELTER_PHRASES
   );
-  const asksForShelterExplicitly = /\b(shelter|shelters|evacuate|evacuation|relief camp|safe place|refuge)\b/i.test(
-    normalizedText
-  );
+  const asksForShelterExplicitly =
+    /(?<![\p{L}\p{M}\p{N}])(?:shelter|shelters|safe shelter|safe shelters|evacuate|evacuation|relief camp|safe place|refuge|ఆశ్రయం|ఆశ్రయాలు|షెల్టర్|आश्रय|शेल्टर)(?![\p{L}\p{M}\p{N}])/iu.test(
+      normalizedText
+    );
   const thanksTerms = findMatchingPhrases(normalizedText, THANKS_PHRASES);
   const byeTerms = findMatchingPhrases(normalizedText, BYE_PHRASES);
   const greetingTerms = findMatchingPhrases(normalizedText, GREETING_PHRASES);
 
-  // Fixed command IDs bypass keyword matching while still allowing emergency terms to take priority.
   let intent = INTENTS.UNRELATED;
   if (emergencyTerms.length > 0 || normalizedCommand === "emergency") {
     intent = INTENTS.EMERGENCY;
+  } else if (unsupportedCheck.active.length > 0) {
+    intent = INTENTS.UNSUPPORTED_DISASTER;
   } else if (normalizedCommand) {
     intent = COMMAND_TO_INTENT[normalizedCommand];
-  } else if (unsupportedTerms.length > 0) {
-    intent = INTENTS.UNSUPPORTED_DISASTER;
   } else if (medicalNoDiagnoseTerms.length > 0) {
     intent = INTENTS.MEDICAL_NO_DIAGNOSE;
   } else if (safetyMatch) {
     intent = INTENTS.SAFETY_GUIDE;
   } else if (prepKitTerms.length > 0) {
     intent = INTENTS.PREP_KIT;
+  } else if (shareLocationTerms.length > 0) {
+    intent = INTENTS.SHARE_LOCATION;
+  } else if (openHistoryTerms.length > 0) {
+    intent = INTENTS.OPEN_HISTORY;
+  } else if (showAlertsTerms.length > 0) {
+    intent = INTENTS.SHOW_ALERTS;
+  } else if (openTelemetryTerms.length > 0) {
+    intent = INTENTS.OPEN_TELEMETRY;
+  } else if (switchMapMatch) {
+    intent = INTENTS.SWITCH_MAP_TYPE;
+  } else if (locateTerms.length > 0) {
+    intent = INTENTS.LOCATE_ON_MAP;
   } else if (checkHazardTerms.length > 0) {
     intent = INTENTS.CHECK_HAZARD;
   } else if (weatherFields.length > 0 && !asksForShelterExplicitly) {
     intent = INTENTS.WEATHER_INFO;
+  } else if (openDirectionsTerms.length > 0 && showRouteTerms.length === 0) {
+    intent = INTENTS.OPEN_DIRECTIONS;
   } else if (showRouteTerms.length > 0) {
     intent = INTENTS.SHOW_ROUTE;
   } else if (anotherShelterTerms.length > 0) {
@@ -475,22 +1005,37 @@ export function parseUserMessage(
     intent === INTENTS.FIND_SHELTER ||
     intent === INTENTS.ANOTHER_SHELTER ||
     intent === INTENTS.SHOW_ROUTE ||
+    intent === INTENTS.OPEN_DIRECTIONS ||
     intent === INTENTS.CHECK_HAZARD ||
+    intent === INTENTS.OPEN_TELEMETRY ||
+    intent === INTENTS.SHOW_ALERTS ||
     intent === INTENTS.WEATHER_INFO
   ) {
     urgency = "normal";
   }
 
+  const needsAmbulance = medicalCheck.active.length > 0;
+  const mapType = switchMapMatch?.mapType ?? null;
+
   return {
     intent,
-    place: matchedPlaces.length === 1 ? matchedPlaces[0] : null,
+    language,
+    place,
     matchedPlaces,
     urgency,
     specialNeeds,
     emergencyTerms,
-    needsAmbulance: medicalTerms.length > 0,
+    negatedEmergencyTerms,
+    needsAmbulance,
     safetyTopic: safetyMatch?.topic ?? null,
     weatherFields,
+    mapType,
+    proposedActions: buildProposedActions({
+      intent,
+      place,
+      mapType,
+      needsAmbulance,
+    }),
     command: normalizedCommand,
     normalizedText,
   };
