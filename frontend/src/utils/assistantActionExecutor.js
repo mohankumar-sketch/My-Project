@@ -298,6 +298,7 @@ export function buildReplyActionButtons(
 
   const isEmergency = intent === "emergency";
   const isUnsupported = intent === "unsupported_disaster";
+  const isUnrelated = intent === "unrelated";
   const hasRedZone = res?.hazardZone === "RED";
   const noRealShelters =
     Array.isArray(res?.proposedActions) &&
@@ -309,8 +310,8 @@ export function buildReplyActionButtons(
     (Array.isArray(res?.specialNeeds) && res.specialNeeds.length > 0) ||
     hasRedZone;
 
-  // Always offer Call 112 (confirmation-gated) for danger, unsupported disasters, RED zone, or empty emergency lists.
-  if (isEmergency || isUnsupported || hasRedZone || noRealShelters) {
+  // Always offer Call 112 (confirmation-gated) for danger, unsupported disasters, unsure/unrelated, RED zone, or empty emergency lists.
+  if (isEmergency || isUnsupported || isUnrelated || hasRedZone || noRealShelters) {
     buttons.push({
       type: "confirm_dial",
       number: "112",
@@ -343,6 +344,7 @@ export function buildReplyActionButtons(
   }
 
   // For unsupported disasters (e.g. fire), greetings, etc.: NEVER show cyclone shelter / route buttons.
+  // Note: for "unrelated" / unsure replies, Call 112 stays available above (added via noRealShelters/call_emergency).
   if (isUnsupported || NO_ACTION_INTENTS.has(intent) || intent === "medical_no_diagnose") {
     return { buttons, sampleNotice: null };
   }

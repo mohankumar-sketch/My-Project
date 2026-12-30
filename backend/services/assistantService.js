@@ -10,8 +10,10 @@ import {
 } from "./assistantParser.js";
 import {
   ACTION_IDS,
+  runOptionalLocalClassifier,
   validateActionList,
 } from "./assistantActionRegistry.js";
+import { createLocalClassifierHook } from "../ml/localIntentClassifier.js";
 import { runHazardAgent } from "../agents/hazardAgent.js";
 import { haversineKm } from "../engine/capacityEngine.js";
 
@@ -414,6 +416,8 @@ export async function planAssistantResponse({
   routingTimeoutMs = DEFAULT_ROUTING_TIMEOUT_MS,
   nowMs = Date.now(),
   onProgress = null,
+  localClassifier = null,
+  enableLocalClassifier = process.env.ENABLE_LOCAL_CLASSIFIER === "true",
 } = {}) {
   const steps = [];
   const progressSteps = [];
@@ -577,12 +581,46 @@ export async function planAssistantResponse({
     return baseResponse();
   }
 
-  // Rule 11: Unclear message -> admit uncertainty, never guess, direct to 112 or Menu
+  // Rule 11: Unclear message -> optional local classifier hook ONLY when explicitly enabled
+  // (OFF by default: ENABLE_LOCAL_CLASSIFIER must be "true"). Emergency rules already ran first.
+  // Never logs or stores user messages. Always offers Call 112 when unsure/unrelated.
   if (parsed.intent === INTENTS.UNRELATED) {
-    replyParts.push(
-      "I am not sure how to help with that, and I will not guess. If you are in danger, call 112 now. Would you like to pick an option from the Menu?"
-    );
-    return baseResponse({ showMenu: true });
+    if (enableLocalClassifier) {
+      const hookFn =
+        typeof localClassifier === "function"
+          ? localClassifier
+          : createLocalClassifierHook();
+      const ml = await runOptionalLocalClassifier({
+        message,
+        language: parsed.language || "en",
+        localClassifier: hookFn,
+      });
+      if (ml.action) {
+        replyParts.push(
+          "I think you are looking for this option — tap below to open it, or call 112 if you are in danger."
+        );
+        return baseResponse({
+          showMenu: true,
+          proposedActions: validateActionList([
+            ml.action,
+            { id: ACTION_IDS.CALL_EMERGENCY, params: { number: "112" } },
+          ]),
+        });
+      }
+    }
+    const lang = parsed.language || "en";
+    const unsureByLang = {
+      en: "I am not sure how to help with that, and I will not guess. If anyone is in danger, call 112. Would you like to pick an option from the Menu?",
+      te: "దీనికి ఎలా సహాయం చేయాలో నాకు ఖచ్చితంగా తెలియదు, నేను ఊహించను. ఎవరైనా ప్రమాదంలో ఉంటే, 112 కి కాల్ చేయండి. మెనూ నుండి ఒక ఎంపికను ఎంచుకుంటారా?",
+      hi: "मुझे पक्का नहीं पता कि इसमें कैसे मदद करूं, और मैं अंदाजा नहीं लगाऊंगा। अगर कोई खतरे में है, तो 112 पर कॉल करें। क्या आप मेनू से कोई विकल्प चुनना चाहेंगे?",
+    };
+    replyParts.push(unsureByLang[lang] || unsureByLang.en);
+    return baseResponse({
+      showMenu: true,
+      proposedActions: validateActionList([
+        { id: ACTION_IDS.CALL_EMERGENCY, params: { number: "112" } },
+      ]),
+    });
   }
 
   // R4: Unsupported disaster (fire / earthquake / other non-flood/cyclone disasters).

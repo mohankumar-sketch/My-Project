@@ -14,6 +14,11 @@ describe("Phase 3: assistantActionExecutor", () => {
     // Greeting: zero buttons.
     expect(buildReplyActionButtons({ intent: "greeting" }).buttons).toEqual([]);
 
+    // Unrelated / unsure: ALWAYS show Call 112 as an option (rules can miss phrased emergencies).
+    const unsure = buildReplyActionButtons({ intent: "unrelated" });
+    expect(unsure.buttons.map((b) => b.label)).toEqual(["Call 112"]);
+    expect(unsure.buttons[0].requiresConfirmation).toBe(true);
+
     // Unsupported disaster (fire): ONLY Call 112 with confirmation; NO cyclone shelter buttons.
     const fire = buildReplyActionButtons({
       intent: "unsupported_disaster",

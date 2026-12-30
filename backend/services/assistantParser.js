@@ -750,7 +750,11 @@ function isPhraseNegatedInClause(clause, phrase) {
   const before = clause.slice(0, match.index);
   const after = clause.slice(match.index + match[0].length);
   // Prefix negation directly before term (English / Hinglish / Hindi "नहीं")
-  if (/(?<![\p{L}\p{M}\p{N}])(?:no|not|never|without|don't|dont|do not|didn't|did not|isn't|is not|aren't|are not|none|false alarm|just asking about|asking about|tips for|safety about|koi\s+nahi|nahi|nahin)\s+(?:a\s+|an\s+|any\s+|real\s+|in\s+|me\s+|need\s+|have\s+|being\s+)?$/iu.test(before)) {
+  if (/(?<![\p{L}\p{M}\p{N}])(?:no|not|never|no\s+longer|without|don't|dont|do not|didn't|did not|isn't|is not|aren't|are not|none|false alarm|just asking about|asking about|tips for|safety about|koi\s+nahi|nahi|nahin)\s+(?:a\s+|an\s+|any\s+|real\s+|in\s+|me\s+|need\s+|have\s+|being\s+)?$/iu.test(before)) {
+    return true;
+  }
+  // Hypothetical / informational question clause should not trigger phrase emergencies.
+  if (NON_EMERGENCY_SITUATION_PATTERNS.some((p) => p.test(clause))) {
     return true;
   }
   // Post-term negation (strictly anchored immediately after the matched phrase).
@@ -762,6 +766,170 @@ function isPhraseNegatedInClause(clause, phrase) {
     return true;
   }
   return false;
+}
+
+// ---- Multilingual emergency situation rules (general patterns, not exact sentences) ----
+// Covers: (1) unconscious / not waking, (2) water rising to waist/chest/neck/knee,
+// (3) trapped/stranded by water, (4) vehicle being swept away / sinking.
+const EMERGENCY_SITUATION_PATTERNS = Object.freeze([
+  // 1. Unconscious or not waking (medical = true)
+  {
+    id: "unconscious_en",
+    medical: true,
+    regex:
+      /(?<![\p{L}\p{M}\p{N}])(?:not|isn't|isnt|won't|wont|can't|cant|unable\s+to|stopped)\s+(?:[\p{L}\p{M}]+\s+){0,2}(?:wak(?:e|ing)\s*up|respond(?:ing)?|conscious|opening\s+(?:his|her|their)?\s*eyes)|(?<![\p{L}\p{M}\p{N}])(?:unresponsive|passed\s+out|fainted|blacked\s+out|lost\s+consciousness|collapsed\s+and\s+(?:not|isn't|won't|can't)|fell\s+(?:down\s+)?and\s+(?:is\s+|isn't\s+|won't\s+|can't\s+|not\s+)?(?:not\s+)?(?:wak|respond|mov|conscious))(?![\p{L}\p{M}\p{N}])/iu,
+  },
+  {
+    id: "unconscious_te",
+    medical: true,
+    regex:
+      /(?:స్పృహ\s*(?:లేదు|కోల్పో|తప్ప|రాలేదు|లేకుండా)|లేవడం\s*లేదు|లేవట్లేదు|మేల్కోవడం\s*లేదు|పలకడం\s*లేదు|కదలడం\s*లేదు|పడిపోయి\s*(?:లేవడం|కదలడం|స్పృహ)|స్పృహలో\s*లేరు|స్పృహలో\s*లేడు|స్పృహలో\s*లేదు)/u,
+  },
+  {
+    id: "unconscious_hi",
+    medical: true,
+    regex:
+      /(?:होश\s*(?:नहीं|खो|में\s*नहीं|गया)|बेसुध|उठ\s*नहीं\s*(?:रहा|रही|रहे)|जग\s*नहीं\s*(?:रहा|रही|रहे)|हिल\s*नहीं\s*(?:रहा|रही|रहे)|गिरकर\s*बेहोश|जवाब\s*नहीं\s*दे\s*(?:रहा|रही|रहे))/u,
+  },
+  {
+    id: "unconscious_rom",
+    medical: true,
+    regex:
+      /(?:conscious|spruha|spruhalo|hosh)\s*(?:ga\s+|lo\s+|me\s+|mein\s+)?(?:ledu|leru|lekapoth|nahi|nahin|kho|tapp)|(?:levadam|melkovadam|palakadam|uth|utth|jag)\s+(?:ledu|leru|nahi|nahin)|(?<![\p{L}\p{M}\p{N}])(?:behosh|unconscious|fainted|passed\s+out)(?![\p{L}\p{M}\p{N}])/iu,
+  },
+
+  // 2. Water rising to waist / chest / knee / neck / shoulder / head (medical = false)
+  {
+    id: "water_level_en",
+    medical: false,
+    regex:
+      /(?:water|floodwater|flood)\s+(?:level\s+)?(?:has\s+|is\s+|was\s+|already\s+|now\s+)?(?:risen|rising|reached|reaching|up\s+to|came\s+up\s+to|come\s+up\s+to|above|till|over|entering|pouring\s+into|flooded)\s+(?:[\p{L}\p{M}]+\s+){0,3}(?:waist|chest|neck|knee|knees|shoulder|shoulders|head|thigh|thighs|roof|terrace|second\s+floor|first\s+floor|ground\s+floor|ceiling|window|bed|room|house|home)|(?:waist|chest|neck|knee|shoulder)[\s-]*deep\s+(?:water|flood|floodwater)|(?:water|flood)\s+(?:level\s+)?(?:keeps?\s+rising|rising\s+fast|getting\s+higher)/iu,
+  },
+  {
+    id: "water_level_te",
+    medical: false,
+    regex:
+      /(?:నీళ్లు|నీరు|వరద\s*నీళ్లు|వరద).{0,28}(?:నడుము|ఛాతీ|మోకాళ్ల|మోకాలి|గొంతు|భుజం|తల|పైకప్పు|ఇంట్లో|ఇంటిలో|లోపలికి|గదిలో).{0,20}(?:వచ్చాయి|వస్తున్నాయి|వచ్చింది|చేరింది|చేరాయి|ఎక్కింది|ఎక్కుతున్నాయి|పెరుగుతోంది|పెరుగుతున్నాయి|వరకు|మునిగి)|(?:నడుము|ఛాతీ|గొంతు|మోకాలి|మోకాళ్ల)\s*(?:వరకు|లోతు)\s*(?:నీళ్లు|నీరు|వరద)/u,
+  },
+  {
+    id: "water_level_hi",
+    medical: false,
+    regex:
+      /(?:पानी|बाढ़(?:\s*का\s*पानी)?).{0,28}(?:कमर|छाती|सीने|घुटने|घुटनों|गले|कंधे|सिर|छत|कमरे|घर|मंजिल).{0,20}(?:तक|आ\s*गया|आ\s*गई|भर\s*गया|भर\s*गई|पहुंच\s*गया|पहुंच\s*गई|चढ़\s*रहा|बढ़\s*रहा|ऊपर|डूब)|(?:कमर|छाती|सीने|गले|घुटनों)\s*(?:तक|बराबर|जितना)\s*(?:पानी|बाढ़)/u,
+  },
+  {
+    id: "water_level_rom",
+    medical: false,
+    regex:
+      /(?:neellu|neeru|water|pani|paani).{0,26}(?:nadumu|chaathi|chati|chest|waist|neck|knee|mokaallu|kamar|seene|gale|ghutne|roof|chhat|floor|room|intlo|ghar).{0,20}(?:varaku|vachayi|vastunnayi|vachindi|perugut|tak|aa\s+gaya|aa\s+gayi|bhar|badh|chad|up|lo)|(?:waist|chest|neck|nadumu|kamar|chati|chaathi)\s*(?:varaku|tak|deep|level)\s*(?:neellu|pani|paani|water)|(?:pani|paani|neellu)\s+(?:badh|bhad|chad|perugut)\s*(?:raha|rahi|rha|undi|unnayi)/iu,
+  },
+
+  // 3. Trapped / stranded by water or unable to get out (medical = false)
+  {
+    id: "trapped_en",
+    medical: false,
+    regex:
+      /(?:trapped|stuck|stranded|cornered|surrounded|marooned)\s+(?:by|in|inside|on|due\s+to|with)\s+(?:[\p{L}\p{M}]+\s+){0,3}(?:water|flood|floodwater|house|home|room|roof|terrace|building|car|bus|bridge|tree|island|village|area)|(?:can't|cant|cannot|unable\s+to)\s+(?:get\s+out|escape|leave|come\s+out|step\s+out|go\s+out)(?:.{0,24}(?:water|flood|rain|house|home|room|roof|terrace|here))?|(?<![\p{L}\p{M}\p{N}])(?:we\s+are|i\s+am|we're|i'm|family\s+is|people\s+are|kids\s+are)\s+(?:stuck|stranded|trapped|cut\s+off)(?![\p{L}\p{M}\p{N}])/iu,
+  },
+  {
+    id: "trapped_te",
+    medical: false,
+    regex:
+      /(?:బయటకు|బయటికి)\s*(?:రాలేకపోతున్న|వెళ్లలేకపోతున్న|వెళ్ళలేకపోతున్న|రాలేము|రాలేకపోయాం|వెళ్లలేము)|(?:నీళ్లలో|వరదలో|ఇంట్లో|మేడపై|పైకప్పుపై|కారులో|గ్రామంలో)\s*(?:చిక్కుకు|ఇరుక్కు|ఆగిపోయ)|(?:చిక్కుకు|ఇరుక్కు)(?:పోయాం|పోయాను|పోయారు|న్నాం|న్నాను|న్నారు)/u,
+  },
+  {
+    id: "trapped_hi",
+    medical: false,
+    regex:
+      /(?:बाहर\s+नहीं\s+(?:निकल|जा|आ)\s*(?:सक|पा))|(?:पानी|बाढ़|छत|घर|कमरे|गाड़ी|कार|बस|गांव)\s*(?:में|पर|के\s*अंदर)\s*(?:.{0,12})?(?:फंस|फँस|अटक|घिर)\s*(?:गए|गया|गई|हैं|हूं|हूँ)|(?:फंस|फँस|घिर)\s*(?:गए|गया|गई|चुके)\s*(?:हैं|हूं|हूँ)/u,
+  },
+  {
+    id: "trapped_rom",
+    medical: false,
+    regex:
+      /(?:bayataku|bayatiki|bahar|baahar)\s*(?:raleka|raaleka|vella\s*leka|nahi\s+nikal|nikal\s+nahi)|(?:phas|fas|fans|chikkuk|irukkuk)\s*(?:gaye|gaya|gayi|poya|poyam|kunna|kunnam|hai)|(?:roof|chhat|terrace|paikappu|medapai|intlo|car\s*lo|water\s*lo|pani\s*me|paani\s*mein|ghar\s*me|ghar\s*mein)\s*.{0,14}(?:phas|fas|stuck|trapped|stranded|chikkuk|irukkuk)/iu,
+  },
+
+  // 4. Vehicle being swept away / washed away / sinking (medical = false)
+  {
+    id: "vehicle_swept_en",
+    medical: false,
+    regex:
+      /(?:car|bike|scooter|bus|auto|van|truck|vehicle|lorry|tractor|boat|rickshaw|jeep|ambulance)\s+(?:is\s+|was\s+|got\s+|getting\s+|being\s+|almost\s+)?(?:swept\s+away|washed\s+away|carried\s+away|drifting|floating|submerged|sinking|underwater|filling\s+with\s+water|stuck\s+in\s+(?:flood|water|deep))|(?:swept\s+away|washed\s+away|carried\s+away)\s+(?:by|in)\s+(?:the\s+)?(?:flood|water|current|stream|river)/iu,
+  },
+  {
+    id: "vehicle_swept_te",
+    medical: false,
+    regex:
+      /(?:కారు|బైక్|స్కూటర్|బస్సు|ఆటో|లారీ|వ్యాన్|వాహనం|ట్రాక్టర్|బోటు|పడవ|బండి).{0,20}(?:కొట్టుకుపో|మునిగిపో|తేలుతో|నీళ్లలో\s*ఇరుక్కు|వరదలో\s*చిక్కు|ప్రవాహంలో)|(?:వరదలో|నీళ్లలో|ప్రవాహంలో)\s*(?:కొట్టుకుపో|మునిగిపో)/u,
+  },
+  {
+    id: "vehicle_swept_hi",
+    medical: false,
+    regex:
+      /(?:कार|गाड़ी|गाडी|बाइक|स्कूटर|बस|ऑटो|ट्रक|वैन|वाहन|ट्रैक्टर|नाव|रिक्शा).{0,20}(?:बह\s*(?:रही|रहा|गई|गया|ने)|डूब\s*(?:रही|रहा|गई|गया)|फंस\s*(?:गई|गया|रही|रहा)|तैर\s*रही)|(?:पानी|बाढ़|धार|तेज\s*बहाव)\s*(?:में|से).{0,16}(?:बह\s*(?:रही|रहा|गई|गया)|डूब\s*(?:रही|रहा|गई|गया))/u,
+  },
+  {
+    id: "vehicle_swept_rom",
+    medical: false,
+    regex:
+      /(?:car|bike|scooter|bus|auto|van|truck|vehicle|gaadi|gadi|bandi|lorry|tractor|boat).{0,20}(?:kottukupo|munigipo|beh\s*(?:rahi|raha|gayi|gaya)|bah\s*(?:rahi|raha|gayi|gaya)|doob\s*(?:rahi|raha|gayi|gaya)|swept|washed\s+away|floating|sinking|submerged|phas\s*gayi|fas\s*gayi)|(?:neellalo|varadalo|pani\s*me|paani\s*mein).{0,14}(?:kottukupo|beh\s*(?:rahi|raha|gayi|gaya)|bah\s*(?:rahi|raha|gayi|gaya))/iu,
+  },
+]);
+
+// Clause-level patterns that explicitly negate a situation emergency or indicate an ordinary question.
+const NON_EMERGENCY_SITUATION_PATTERNS = Object.freeze([
+  // Explicit negations
+  /(?<![\p{L}\p{M}\p{N}])(?:not|never|no\s+longer|no\s+one\s+is|nobody\s+is|isn't|isnt|aren't|arent|wasn't|wasnt|won't\s+be)\s+(?:unconscious|fainted|passed\s+out|trapped|stuck|stranded|swept(?:\s+away)?|washed(?:\s+away)?|sinking|floating|rising|drowning)(?![\p{L}\p{M}\p{N}])/iu,
+  /(?<![\p{L}\p{M}\p{N}])(?:is|are|was|now)\s+conscious(?![\p{L}\p{M}\p{N}])/iu,
+  /(?<![\p{L}\p{M}\p{N}])(?:woke\s+up|awake\s+now|water\s+(?:level\s+)?(?:is\s+)?(?:going\s+down|receding|dropped|low)|safe\s+now)(?![\p{L}\p{M}\p{N}])/iu,
+  /(?:స్పృహలోకి\s*వచ్చ|కొట్టుకుపోలేదు|చిక్కుకోలేదు|నీళ్లు\s*తగ్గ|నీరు\s*తగ్గ|ఇప్పుడు\s*బాగున్న)/u,
+  /(?:होश\s*में\s*आ|नहीं\s*बह|नहीं\s*फंस|नहीं\s*डूब|पानी\s*उतर|पानी\s*कम(?![\p{L}\p{M}\p{N}])|बेहोश\s*नहीं|अब\s*ठीक)/u,
+  /(?:nahi\s+(?:beh|bah|phas|fas|doob|behosh)|behosh\s+nahi|hosh\s+(?:me|mein)\s+(?:hai|aa)|pani\s+utar|paani\s+utar|spruha\s*(?:lo|loki)\s*(?:undi|vach)|neellu\s*tagg)/iu,
+  // Ordinary informational / hypothetical questions
+  /^(?:what\s+if|what\s+should\s+(?:i|we|one)\s+do\s+(?:if|when)|how\s+(?:deep|high|to\s+prevent|to\s+help|to\s+handle)|when\s+(?:was|did)|movie\s+about|news\s+about|story\s+about|history\s+of|essay\s+on|explain\s+|did\s+any|was\s+any|were\s+any|is\s+there\s+any\s+news)\b/iu,
+  /^(?:is|are|was|were|did|does|do|will|would)\s+(?:the\s+)?(?:water|flood|floodwater|car|bus|bike|road|bridge|area|river)\b.*\?\s*$/iu,
+  /^(?:water|flood|car|bus|bike)\s+.*(?:yesterday|last\s+year|last\s+week|in\s+20\d\d)\b/iu,
+  /(?:ఏం\s*చేయాలి\s+ఎవరైనా|ఎంత\s*లోతు|నిన్న|గత\s*సంవత్సరం|(?:తప్పితే|పడితే|వస్తే|ఉంటే|అయితే)\s*ఏం\s*చేయాలి)/u,
+  /(?:अगर\s+.+\s+तो\s+क्या|कितना\s+गहरा|कल\s+की\s+खबर|पिछले\s+साल|क्या\s+कल)/u,
+  /(?:agar\s+.+\s+to\s+kya|kitna\s+gehra|kal\s+ki\s+news|what\s+to\s+do\s+if)/iu,
+]);
+
+function detectSituationEmergencies(rawMessage) {
+  const clauses = splitIntoClauses(rawMessage);
+  const active = [];
+  const medicalHits = [];
+  const negated = [];
+  // Keep original trailing '?' check for clause-level questions.
+  const rawClauses = String(rawMessage || "")
+    .slice(0, MAX_MESSAGE_LENGTH)
+    .replace(/[\u2018\u2019]/g, "'")
+    .split(/(?:[,.!;]|(?<![\p{L}\p{M}\p{N}])(?:but|however|except|కానీ|लेकिन)(?![\p{L}\p{M}\p{N}]))/iu)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (let i = 0; i < clauses.length; i += 1) {
+    const clause = clauses[i];
+    const rawClause = rawClauses[i] || clause;
+    const isBlocked = NON_EMERGENCY_SITUATION_PATTERNS.some(
+      (p) => p.test(clause) || p.test(rawClause)
+    );
+    for (const rule of EMERGENCY_SITUATION_PATTERNS) {
+      if (rule.regex.test(clause)) {
+        if (isBlocked) {
+          negated.push(rule.id);
+        } else {
+          active.push(rule.id);
+          if (rule.medical) medicalHits.push(rule.id);
+        }
+      }
+    }
+  }
+  return {
+    active: [...new Set(active)],
+    medical: [...new Set(medicalHits)],
+    negated: [...new Set(negated)],
+  };
 }
 
 function findUnnegatedEmergencyPhrases(rawMessage, phrases) {
@@ -950,14 +1118,19 @@ export function parseUserMessage(
   const matchedPlaces = matchKnownPlaces(normalizedText, dictionary);
   const place = matchedPlaces.length === 1 ? matchedPlaces[0] : null;
 
-  // Emergencies run FIRST (with negation checks per clause).
+  // Emergencies run FIRST (both phrase rules and general situation patterns, with clause-level negation checks).
   const emergencyCheck = findUnnegatedEmergencyPhrases(rawMessage, EMERGENCY_PHRASES);
+  const situationCheck = detectSituationEmergencies(rawMessage);
   const medicalCheck = findUnnegatedEmergencyPhrases(rawMessage, MEDICAL_EMERGENCY_PHRASES);
   const unsupportedCheck = findUnnegatedEmergencyPhrases(rawMessage, UNSUPPORTED_DISASTER_PHRASES);
 
-  const emergencyTerms = emergencyCheck.active;
+  const emergencyTerms = [...new Set([...emergencyCheck.active, ...situationCheck.active])];
   const negatedEmergencyTerms = [
-    ...new Set([...emergencyCheck.negated, ...unsupportedCheck.negated]),
+    ...new Set([
+      ...emergencyCheck.negated,
+      ...situationCheck.negated,
+      ...unsupportedCheck.negated,
+    ]),
   ];
   const medicalNoDiagnoseTerms = findMatchingPhrases(
     normalizedText,
@@ -1072,7 +1245,8 @@ export function parseUserMessage(
     urgency = "normal";
   }
 
-  const needsAmbulance = medicalCheck.active.length > 0;
+  const needsAmbulance =
+    medicalCheck.active.length > 0 || situationCheck.medical.length > 0;
   const mapType = switchMapMatch?.mapType ?? null;
   const questionType =
     findMatchingPhrases(normalizedText, CYCLONE_ETA_QUESTION_PHRASES).length > 0
