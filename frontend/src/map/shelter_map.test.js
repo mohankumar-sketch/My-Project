@@ -29,6 +29,7 @@ import MapTypeControl from "../components/MapTypeControl.jsx";
 import MapAttribution from "../components/MapAttribution.jsx";
 import WindyMapFrame, {
   buildWindyEmbedUrl,
+  shouldReloadWindyView,
 } from "../components/WindyMapFrame.jsx";
 
 describe("shelter_map helpers", () => {
@@ -331,7 +332,7 @@ describe("shelter_map helpers", () => {
     expect(parsedRadar.searchParams.get("message")).toBe("true");
     expect(parsedRadar.searchParams.get("marker")).toBe("");
     expect(parsedRadar.searchParams.get("calendar")).toBe("now");
-    expect(parsedRadar.searchParams.get("pressure")).toBe("true");
+    expect(parsedRadar.searchParams.get("pressure")).toBe("");
     expect(parsedRadar.searchParams.get("type")).toBe("map");
     expect(parsedRadar.searchParams.get("location")).toBe("coordinates");
     expect(parsedRadar.searchParams.get("detail")).toBe("");
@@ -340,17 +341,54 @@ describe("shelter_map helpers", () => {
     expect(parsedRadar.searchParams.get("radarRange")).toBe("-1");
     expect(parsedRadar.searchParams.get("key")).toBeNull();
 
+    const pressureUrl = new URL(
+      buildWindyEmbedUrl({ lat: 17.69, lon: 83.22, zoom: 8, pressure: true })
+    );
+    expect(pressureUrl.searchParams.get("pressure")).toBe("true");
+
+    // Keeps warm iframe alive for tiny pan/jitter; reloads when view moved significantly.
+    expect(
+      shouldReloadWindyView(
+        { lat: 17.69, lon: 83.22, zoom: 8 },
+        { lat: 17.7, lon: 83.23, zoom: 8 }
+      )
+    ).toBe(false);
+    expect(
+      shouldReloadWindyView(
+        { lat: 17.69, lon: 83.22, zoom: 8 },
+        { lat: 18.2, lon: 83.22, zoom: 8 }
+      )
+    ).toBe(true);
+    expect(
+      shouldReloadWindyView(
+        { lat: 17.69, lon: 83.22, zoom: 8 },
+        { lat: 17.69, lon: 83.22, zoom: 10 }
+      )
+    ).toBe(true);
+
+    const defaultUrl = new URL(buildWindyEmbedUrl({ lat: 16.5, lon: 80.6, zoom: 7 }));
+    expect(defaultUrl.searchParams.get("overlay")).toBe("wind");
+    expect(defaultUrl.searchParams.get("product")).toBe("ecmwf");
+
     const windUrl = new URL(
       buildWindyEmbedUrl({ lat: 16.5, lon: 80.6, zoom: 7, overlay: "wind" })
     );
     expect(windUrl.searchParams.get("product")).toBe("ecmwf");
 
+    const markerUrl = new URL(
+      buildWindyEmbedUrl({ lat: 17.69, lon: 83.22, zoom: 11, marker: true })
+    );
+    expect(markerUrl.searchParams.get("marker")).toBe("true");
+
     const windyHtml = renderToStaticMarkup(
       createElement(WindyMapFrame, {
         initialView: { lat: 17.69, lon: 83.22, zoom: 8 },
+        marker: true,
+        onLocateMe: () => {},
       })
     );
     expect(windyHtml).toContain("https://embed.windy.com/embed2.html");
+    expect(windyHtml).toContain('aria-label="Locate me on Windy map"');
     expect(windyHtml).not.toContain("Weather layers");
     expect(windyHtml).not.toContain("ds-windy-overlay-bar");
 

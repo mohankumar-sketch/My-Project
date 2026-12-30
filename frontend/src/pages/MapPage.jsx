@@ -369,7 +369,10 @@ export default function MapPage({
     lon: 80.6,
     zoom: 7,
   });
-  const [windySessionKey, setWindySessionKey] = useState(0);
+  const [windyEverOpened, setWindyEverOpened] = useState(false);
+  const [windyMarker, setWindyMarker] = useState(false);
+  const [windyRecenterSignal, setWindyRecenterSignal] = useState(0);
+  const [windyLocating, setWindyLocating] = useState(false);
   const windyLastViewRef = useRef(null);
 
   useEffect(() => {
@@ -391,7 +394,8 @@ export default function MapPage({
             : { lat: 16.5, lon: 80.6, zoom: 7 });
         windyLastViewRef.current = currentView;
         setWindyInitialView(currentView);
-        setWindySessionKey((k) => k + 1);
+        setWindyMarker(Boolean(livePosition));
+        setWindyEverOpened(true);
         setMapType("windy");
         return;
       }
@@ -407,6 +411,46 @@ export default function MapPage({
     },
     [livePosition]
   );
+
+  const handleWindyLocateMe = useCallback(async () => {
+    setWindyLocating(true);
+    try {
+      const result = await requestUserLocation();
+      if (result?.position) {
+        const nextView = {
+          lat: result.position.latitude,
+          lon: result.position.longitude,
+          zoom: 11,
+        };
+        windyLastViewRef.current = nextView;
+        setWindyInitialView(nextView);
+        setWindyMarker(true);
+        setWindyRecenterSignal((n) => n + 1);
+        setLivePosition(result.position);
+        mapCtrlRef.current?.setUserLocation?.(result.position, { pan: true });
+      } else if (livePosition) {
+        const fallbackView = {
+          lat: livePosition.latitude,
+          lon: livePosition.longitude,
+          zoom: 11,
+        };
+        windyLastViewRef.current = fallbackView;
+        setWindyInitialView(fallbackView);
+        setWindyMarker(true);
+        setWindyRecenterSignal((n) => n + 1);
+      } else {
+        setToast({
+          title: "Location unavailable",
+          body: result?.message || "Enable GPS permission to center Windy on your location.",
+          severity: "warning",
+        });
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), 5000);
+      }
+    } finally {
+      setWindyLocating(false);
+    }
+  }, [livePosition]);
 
   const searchClient = useMemo(
     () =>
@@ -2407,11 +2451,15 @@ export default function MapPage({
           )}
         </MapErrorBoundary>
 
-        {isWindy && (
+        {windyEverOpened && (
           <WindyMapFrame
-            key={windySessionKey}
+            visible={isWindy}
             initialView={windyInitialView}
-            defaultOverlay="radar"
+            defaultOverlay="wind"
+            marker={windyMarker}
+            recenterSignal={windyRecenterSignal}
+            locating={windyLocating}
+            onLocateMe={handleWindyLocateMe}
           />
         )}
 
@@ -2426,7 +2474,6 @@ export default function MapPage({
           searchNotice={searchNotice}
           unreadCount={unreadCount}
           alertsOpen={showAlerts}
-          compact={isWindy}
           user={authProfile || (authUser ? { id: authUser.id, email: authUser.email } : null)}
           accountOpen={showAccount}
           onHomeClick={onHomeClick}

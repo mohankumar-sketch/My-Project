@@ -2055,6 +2055,13 @@ body,
   pointer-events: none;
 }
 
+.ds-windy-container--inactive {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
 .ds-windy-iframe {
   width: 100%;
   height: 100%;
@@ -2067,6 +2074,45 @@ body,
 .ds-windy-iframe--hidden {
   opacity: 0;
   pointer-events: none;
+}
+
+.ds-windy-locate-btn {
+  position: absolute;
+  left: 12px;
+  bottom: calc(env(safe-area-inset-bottom) + 104px);
+  z-index: 960;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  color: #0f172a;
+  box-shadow:
+    0 6px 20px rgba(15, 23, 42, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+
+.ds-windy-locate-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.ds-windy-locate-btn.active {
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.65);
+}
+
+.ds-windy-locate-btn:disabled {
+  opacity: 0.75;
+  cursor: wait;
 }
 
 .ds-windy-loading {
@@ -2091,12 +2137,43 @@ body,
 }
 
 /* ---------- Windy View Layout (strictly scoped to .map-mode--windy) ---------- */
-/* Windy's native timeline, legend (with colours & units), logo and controls keep
-   their default positions and styles inside the iframe. Standard and Satellite
-   views remain untouched. */
+/* Translucent glass top header bar matching the ALERTX pill UI theme. The full
+   pill bar sits on the left and the Map layers button sits right beside it on
+   the same row, while the Windy iframe starts cleanly below so nothing collides
+   with Windy's logo, red X close button, menu, zoom, timeline, or legend. */
+.map-mode--windy {
+  --windy-header-h: 72px;
+}
 
-/* 1. Top pill bar slides smoothly to the top-left corner in Windy view */
+.map-mode--windy .map-container::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top) + var(--windy-header-h));
+  z-index: 950;
+  background: rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.58);
+  box-shadow:
+    0 8px 24px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  pointer-events: auto;
+}
+
+/* Windy iframe starts strictly below the glass header bar — zero overlap anywhere */
+.map-mode--windy .ds-windy-container {
+  top: calc(env(safe-area-inset-top) + var(--windy-header-h));
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+/* 1. Full pill bar (logo + search + bell + login) aligned cleanly to the left of the header bar */
 .map-mode--windy .ds-dock-anchor {
+  top: calc(env(safe-area-inset-top) + 10px);
   z-index: 990;
 }
 
@@ -2105,10 +2182,9 @@ body,
   transform: translateX(0);
 }
 
-/* 2. Map type button is locked inside .map-container right below the ALERTX logo pill
-      (works on real phones AND centered desktop/mobile-frame views). */
+/* 2. Map type button sits up on the right side of the same row as the pill bar */
 .map-mode--windy .map-floating-banners {
-  top: calc(env(safe-area-inset-top) + 128px);
+  top: calc(env(safe-area-inset-top) + 82px);
   right: 12px;
   left: 12px;
   z-index: 985;
@@ -2116,18 +2192,18 @@ body,
 
 .map-mode--windy .ds-top-right-layers {
   position: absolute;
-  top: -54px;
-  left: 0;
-  right: auto;
+  top: -68px;
+  right: 0;
+  left: auto;
   margin-top: 0;
   z-index: 980;
 }
 
 .map-mode--windy .ds-layers-menu--top-right {
-  left: 0;
-  right: auto;
+  right: 0;
+  left: auto;
   bottom: auto;
-  top: calc(100% + 8px);
+  top: calc(100% + 14px);
 }
 
 @media (prefers-reduced-motion: reduce) {
