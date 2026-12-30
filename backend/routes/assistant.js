@@ -91,6 +91,7 @@ export function createAssistantRouter({
       position = null,
       excludedShelterIds = [],
       lastShelterId = null,
+      lastPlace = null,
     } = body;
     if (typeof message !== "string") {
       return res.status(400).json({ error: "message must be a string." });
@@ -121,6 +122,24 @@ export function createAssistantRouter({
     const posCheck = validatePosition(position);
     if (!posCheck.ok) {
       return res.status(400).json({ error: posCheck.error });
+    }
+
+    let cleanLastPlace = null;
+    if (lastPlace !== null && lastPlace !== undefined) {
+      const lpCheck = validatePosition(lastPlace);
+      if (!lpCheck.ok) {
+        return res.status(400).json({ error: `lastPlace: ${lpCheck.error}` });
+      }
+      cleanLastPlace = lpCheck.value
+        ? {
+            name:
+              typeof lastPlace.name === "string" && lastPlace.name.trim()
+                ? lastPlace.name.trim().slice(0, 120)
+                : null,
+            latitude: lpCheck.value.latitude,
+            longitude: lpCheck.value.longitude,
+          }
+        : null;
     }
 
     if (!Array.isArray(excludedShelterIds) || excludedShelterIds.length > 100) {
@@ -157,6 +176,7 @@ export function createAssistantRouter({
         position: posCheck.value,
         excludedShelterIds: cleanExcluded,
         lastShelterId: cleanLastShelterId,
+        lastPlace: cleanLastPlace,
         weatherEntry: getWeatherEntry(),
         censusData: getCensusEntry()?.value ?? null,
         sheltersGeoJson,

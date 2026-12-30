@@ -24,6 +24,10 @@ import {
   Copy,
   Share2,
   MessageSquare,
+  Navigation,
+  Activity,
+  Bell,
+  Layers,
 } from "lucide-react";
 import {
   filterChats,
@@ -133,8 +137,16 @@ function renderMessageBody(text) {
   );
 }
 
-function MessageActionButtons({ actions = [], onCopy, onNativeShare, msgId }) {
+function MessageActionButtons({
+  actions = [],
+  sampleNotice = null,
+  onActionClick,
+  onCopy,
+  onNativeShare,
+  msgId,
+}) {
   const [copyStatus, setCopyStatus] = useState(null);
+  const [pendingConfirmIdx, setPendingConfirmIdx] = useState(null);
   if (!Array.isArray(actions) || actions.length === 0) return null;
 
   async function handleCopy(text) {
@@ -169,11 +181,130 @@ function MessageActionButtons({ actions = [], onCopy, onNativeShare, msgId }) {
     }
   }
 
+  const pendingAction =
+    pendingConfirmIdx !== null ? actions[pendingConfirmIdx] : null;
+
   return (
     <div className="ds-ai-action-group">
+      {sampleNotice && (
+        <span className="ds-ai-sample-note" role="note">
+          {sampleNotice}
+        </span>
+      )}
       <div className="ds-ai-action-row">
         {actions.map((action, idx) => {
           const key = `${msgId}-act-${idx}`;
+          if (action.type === "confirm_dial") {
+            return (
+              <button
+                key={key}
+                type="button"
+                className="ds-ai-action-btn ds-ai-action-btn--emergency"
+                title={action.title || action.label}
+                aria-label={action.title || action.label}
+                onClick={() => setPendingConfirmIdx(idx)}
+              >
+                <PhoneCall size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{action.label}</span>
+              </button>
+            );
+          }
+          if (action.type === "confirm_share") {
+            return (
+              <button
+                key={key}
+                type="button"
+                className="ds-ai-action-btn ds-ai-action-btn--share"
+                title={action.title || action.label}
+                aria-label={action.title || action.label}
+                onClick={() => setPendingConfirmIdx(idx)}
+              >
+                <Share2 size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{action.label}</span>
+              </button>
+            );
+          }
+          if (action.type === "confirm_directions") {
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`ds-ai-action-btn ${action.isSample ? "ds-ai-action-btn--sample" : ""}`}
+                title={action.title || action.label}
+                aria-label={action.title || action.label}
+                onClick={() => setPendingConfirmIdx(idx)}
+              >
+                <Navigation size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{action.label}</span>
+              </button>
+            );
+          }
+          if (action.type === "locate") {
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`ds-ai-action-btn ${action.isSample ? "ds-ai-action-btn--sample" : ""}`}
+                title={action.title || action.label}
+                aria-label={action.title || action.label}
+                onClick={() => onActionClick?.(action)}
+              >
+                <MapPin size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{action.label}</span>
+              </button>
+            );
+          }
+          if (action.type === "route") {
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`ds-ai-action-btn ds-ai-action-btn--primary ${action.isSample ? "ds-ai-action-btn--sample" : ""}`}
+                title={action.title || action.label}
+                aria-label={action.title || action.label}
+                onClick={() => onActionClick?.(action)}
+              >
+                <Route size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{action.label}</span>
+              </button>
+            );
+          }
+          if (action.type === "telemetry") {
+            return (
+              <button
+                key={key}
+                type="button"
+                className="ds-ai-action-btn"
+                title={action.title || "Open live telemetry"}
+                onClick={() => onActionClick?.(action)}
+              >
+                <Activity size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{action.label}</span>
+              </button>
+            );
+          }
+          if (action.type === "action") {
+            const actId = action.action?.id;
+            const Icon =
+              actId === "show_alerts"
+                ? Bell
+                : actId === "switch_map_type"
+                  ? Layers
+                  : actId === "open_history"
+                    ? History
+                    : MapPin;
+            return (
+              <button
+                key={key}
+                type="button"
+                className="ds-ai-action-btn"
+                onClick={() => onActionClick?.(action)}
+              >
+                <Icon size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>{action.label}</span>
+              </button>
+            );
+          }
           if (action.type === "dial") {
             return (
               <a
@@ -227,6 +358,55 @@ function MessageActionButtons({ actions = [], onCopy, onNativeShare, msgId }) {
           return null;
         })}
       </div>
+
+      {pendingAction && (
+        <div className="ds-ai-confirm-bar" role="alertdialog" aria-label="Confirm action">
+          <span className="ds-ai-confirm-text">{pendingAction.confirmText}</span>
+          <div className="ds-ai-confirm-actions">
+            <button
+              type="button"
+              className="ds-ai-history-confirm-btn"
+              onClick={() => setPendingConfirmIdx(null)}
+            >
+              Cancel
+            </button>
+            {pendingAction.type === "confirm_dial" && (
+              <a
+                href={`tel:${pendingAction.number || "112"}`}
+                className="ds-ai-history-confirm-btn ds-ai-history-confirm-btn--danger"
+                onClick={() => setPendingConfirmIdx(null)}
+              >
+                {pendingAction.confirmLabel || `Open dialer (${pendingAction.number || "112"})`}
+              </a>
+            )}
+            {pendingAction.type === "confirm_directions" && (
+              <a
+                href={pendingAction.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ds-ai-history-confirm-btn ds-ai-history-confirm-btn--primary"
+                onClick={() => setPendingConfirmIdx(null)}
+              >
+                {pendingAction.confirmLabel || "Open Directions"}
+              </a>
+            )}
+            {pendingAction.type === "confirm_share" && (
+              <button
+                type="button"
+                className="ds-ai-history-confirm-btn ds-ai-history-confirm-btn--primary"
+                onClick={() => {
+                  const act = pendingAction;
+                  setPendingConfirmIdx(null);
+                  onActionClick?.(act);
+                }}
+              >
+                {pendingAction.confirmLabel || "Continue"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {copyStatus && (
         <span className="ds-ai-copy-status" role="status">
           {copyStatus}
@@ -244,6 +424,7 @@ export default function AlertxAiPanel({
   storageError = null,
   onDismissStorageError,
   menuOpenSignal = 0,
+  historyOpenSignal = 0,
   draft = "",
   onDraftChange,
   isAuthenticated = false,
@@ -258,6 +439,7 @@ export default function AlertxAiPanel({
   onRenameChat,
   onDeleteChat,
   onQuickReply,
+  onActionClick,
   onSendMessage,
   onOpenShelterList,
   onClose,
@@ -293,6 +475,12 @@ export default function AlertxAiPanel({
       setMenuOpen(true);
     }
   }, [menuOpenSignal]);
+
+  useEffect(() => {
+    if (historyOpenSignal > 0 && isAuthenticated) {
+      setHistoryOpen(true);
+    }
+  }, [historyOpenSignal, isAuthenticated]);
 
   // Auto-size textarea without truncating long pasted text.
   useEffect(() => {
@@ -683,6 +871,8 @@ export default function AlertxAiPanel({
                       <MessageActionButtons
                         msgId={msg.id}
                         actions={msg.actions}
+                        sampleNotice={msg.sampleNotice || null}
+                        onActionClick={onActionClick}
                       />
                     )}
 

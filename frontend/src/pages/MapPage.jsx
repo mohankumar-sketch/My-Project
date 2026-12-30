@@ -17,6 +17,12 @@ import {
   normalizeMapType,
   saveMapType,
 } from "../map/shelter_map.js";
+import {
+  ALLOWED_WINDY_OVERLAYS,
+  buildReplyActionButtons,
+  executeAssistantAction,
+  extractSubmitPlaceQuery,
+} from "../utils/assistantActionExecutor.js";
 import { loadShelters } from "../utils/shelter_loader.js";
 import {
   extractRedZoneFeatures,
@@ -103,7 +109,6 @@ import {
   AMBULANCE_NUMBER,
   EMERGENCY_NUMBER,
   buildCallEmergencyStep,
-  buildDialerAction,
   buildShareLocationAskPermission,
   buildShareLocationDenied,
   buildShareLocationDone,
@@ -371,6 +376,7 @@ export default function MapPage({
   });
   const [windyEverOpened, setWindyEverOpened] = useState(false);
   const [windyMarker, setWindyMarker] = useState(false);
+  const [windyOverlay, setWindyOverlay] = useState("wind");
   const [windyRecenterSignal, setWindyRecenterSignal] = useState(0);
   const [windyLocating, setWindyLocating] = useState(false);
   const windyLastViewRef = useRef(null);
@@ -1532,7 +1538,10 @@ export default function MapPage({
   }
 
   const aiLastShelterIdRef = useRef(null);
+  const aiLastPlaceRef = useRef(null);
+  const aiPendingPlaceQueryRef = useRef(null);
   const [aiMenuSignal, setAiMenuSignal] = useState(0);
+  const [aiHistorySignal, setAiHistorySignal] = useState(0);
 
   useEffect(() => {
     aiMessagesRef.current = aiMessages;
@@ -1674,6 +1683,8 @@ export default function MapPage({
     setAiMessages(target.messages || []);
     setAiExcludedIds(target.excludedShelterIds || []);
     aiLastShelterIdRef.current = target.lastShelterId || null;
+    aiLastPlaceRef.current = target.flowState?.lastPlace || null;
+    aiPendingPlaceQueryRef.current = null;
     aiFlowStateRef.current = target.flowState || null;
     setAiLiveSteps([]);
     setAiLoading(false);
@@ -1689,6 +1700,8 @@ export default function MapPage({
     setAiMessages([]);
     setAiExcludedIds([]);
     aiLastShelterIdRef.current = null;
+    aiLastPlaceRef.current = null;
+    aiPendingPlaceQueryRef.current = null;
     aiFlowStateRef.current = null;
     setAiLiveSteps([]);
     setAiLoading(false);
@@ -1960,7 +1973,7 @@ export default function MapPage({
   }
 
   const handleSendAssistantMessage = useCallback(
-    async (text, { command = null } = {}) => {
+    async (text, { command = null, explicitPlace = null } = {}) => {
       const chatId = ensureActiveChatId();
       const rawText = String(text ?? "");
       const normalized = rawText
@@ -1969,7 +1982,11 @@ export default function MapPage({
         .replace(/[^a-zA-Z0-9'\s.]/g, " ");
       const isEmergency = command === "emergency" || EMERGENCY_TEXT_PATTERN.test(normalized);
       const needsAmbulance = MEDICAL_TEXT_PATTERN.test(normalized);
-      const userPosition = livePosition || effectiveNearbyLocation || null;
+      const isRouteThere = /\broute\s+there\b/i.test(rawText);
+      let userPosition = explicitPlace
+        ? { latitude: explicitPlace.latitude, longitude: explicitPlace.longitude }
+        : livePosition || effectiveNearbyLocation || null;
+      let geocodedPlace = explicitPlace || null;
 
       // If the user is answering the "Share my location" landmark prompt (and not in an emergency),
       // capture their landmark directly in the step-by-step flow.
@@ -2009,10 +2026,36 @@ export default function MapPage({
       const emergencyMsgId = isEmergency ? `em-${Date.now()}` : null;
       const emergencyActions = isEmergency
         ? [
-            buildDialerAction(EMERGENCY_NUMBER, "Open dialer (112)"),
+            {
+              type: "confirm_dial",
+              number: EMERGENCY_NUMBER,
+              label: "Call 112",
+              confirmText:
+                "Open your phone dialer for 112? This app does not place calls automatically.",
+              confirmLabel: "Open dialer (112)",
+              requiresConfirmation: true,
+            },
             ...(needsAmbulance
-              ? [buildDialerAction(AMBULANCE_NUMBER, "Open dialer (108)")]
+              ? [
+                  {
+                    type: "confirm_dial",
+                    number: AMBULANCE_NUMBER,
+                    label: "Call 108",
+                    confirmText:
+                      "Open your phone dialer for 108 (ambulance)? This app does not place calls automatically.",
+                    confirmLabel: "Open dialer (108)",
+                    requiresConfirmation: true,
+                  },
+                ]
               : []),
+            {
+              type: "confirm_share",
+              label: "Share location",
+              confirmText:
+                "Ask for your location to prepare a message? Nothing is sent until you choose an app.",
+              confirmLabel: "Continue",
+              requiresConfirmation: true,
+            },
           ]
         : [];
 
@@ -2048,6 +2091,63 @@ export default function MapPage({
 
       setAiLoading(true);
 
+      // Submit-only Nominatim lookup for towns and addresses (never on keystroke).
+      if (!explicitPlace && !command && !isEmergency && !isRouteThere && isOnline) {
+        const placeQuery = extractSubmitPlaceQuery(rawText, {
+          knownDistrictNames: availableDistricts,
+        });
+        if (placeQuery) {
+          try {
+            const lookup = await searchClient.searchPlaces(placeQuery, {
+              countryCodes: "in",
+              limit: 4,
+            });
+            if (aiRequestIdRef.current !== requestId) return;
+            if (Array.isArray(lookup?.results) && lookup.results.length > 1) {
+              aiPendingPlaceQueryRef.current = rawText;
+              const choiceReplies = lookup.results.slice(0, 4).map((item, idx) => ({
+                id: `pick_place_${idx}`,
+                label: item.subtitle ? `${item.title} (${item.subtitle.split(",")[0]})` : item.title,
+                tone: "location",
+                place: {
+                  name: item.subtitle ? `${item.title}, ${item.subtitle}` : item.title,
+                  latitude: item.latitude,
+                  longitude: item.longitude,
+                },
+              }));
+              appendAndSaveAiTurn({
+                chatId,
+                messagesToAppend: [
+                  {
+                    id: `a-${Date.now()}`,
+                    role: "assistant",
+                    text: `Multiple places matched "${placeQuery}". Which one do you mean?`,
+                    quickReplies: choiceReplies,
+                    progressSteps: [],
+                  },
+                ],
+              });
+              setAiLoading(false);
+              return;
+            }
+            if (Array.isArray(lookup?.results) && lookup.results.length === 1) {
+              const single = lookup.results[0];
+              geocodedPlace = {
+                name: single.subtitle ? `${single.title}, ${single.subtitle}` : single.title,
+                latitude: single.latitude,
+                longitude: single.longitude,
+              };
+              userPosition = { latitude: single.latitude, longitude: single.longitude };
+              aiLastPlaceRef.current = geocodedPlace;
+            }
+          } catch {
+            // Fall through cleanly to backend parser without blocking chat.
+          }
+        }
+      } else if (geocodedPlace) {
+        aiLastPlaceRef.current = geocodedPlace;
+      }
+
       const upsertStep = (step) => {
         if (aiRequestIdRef.current !== requestId) return;
         setAiLiveSteps((prev) => {
@@ -2068,24 +2168,24 @@ export default function MapPage({
           position: userPosition,
           excludedShelterIds: aiExcludedIds,
           lastShelterId: aiLastShelterIdRef.current,
+          lastPlace: aiLastPlaceRef.current,
           signal: controller.signal,
           onStep: upsertStep,
         });
         if (aiRequestIdRef.current !== requestId) return;
 
-        const replyMentionsEmergency =
-          isEmergency ||
-          res.intent === "emergency" ||
-          res.intent === "unsupported_disaster" ||
-          res.intent === "medical_no_diagnose";
-        const replyActions = replyMentionsEmergency
-          ? [
-              buildDialerAction(EMERGENCY_NUMBER, "Open dialer (112)"),
-              ...(needsAmbulance || res.intent === "medical_no_diagnose"
-                ? [buildDialerAction(AMBULANCE_NUMBER, "Open dialer (108)")]
-                : []),
-            ]
-          : [];
+        // Remember geocoded place or district place for follow-ups like "route there".
+        if (geocodedPlace) {
+          aiLastPlaceRef.current = geocodedPlace;
+        }
+        const enrichedRes = geocodedPlace ? { ...res, geocodedPlace } : res;
+
+        const { buttons: replyActions, sampleNotice } = buildReplyActionButtons(enrichedRes, {
+          userPosition: livePosition || userPosition,
+          lastPlace: aiLastPlaceRef.current,
+          isAuthenticated: Boolean(authUser),
+          needsAmbulance,
+        });
 
         const assistantMsg = {
           id: emergencyMsgId || `a-${Date.now()}`,
@@ -2094,6 +2194,7 @@ export default function MapPage({
           progressSteps: Array.isArray(res.progressSteps) ? res.progressSteps : [],
           warnings: Array.isArray(res.warnings) ? res.warnings : [],
           actions: replyActions,
+          sampleNotice,
         };
 
         let nextExcluded = aiExcludedIds;
@@ -2113,10 +2214,47 @@ export default function MapPage({
           messagesToAppend: emergencyMsgId ? [] : [assistantMsg],
           excludedShelterIds: nextExcluded,
           lastShelterId: nextLastShelterId,
+          flowState: {
+            ...(aiFlowStateRef.current || {}),
+            lastPlace: aiLastPlaceRef.current,
+          },
         });
 
         if (res.showMenu) {
           setAiMenuSignal((prev) => prev + 1);
+        }
+
+        // Phase 3: Automatically apply explicit map-type switch actions (Windy uses URL params only).
+        if (res.intent === "switch_map_type" && Array.isArray(res.proposedActions)) {
+          const switchAct = res.proposedActions.find((a) => a.id === "switch_map_type");
+          if (switchAct) {
+            executeAssistantAction(switchAct, {
+              onSwitchMapType: (params) => {
+                if (params.mapType === "windy") {
+                  const nextView =
+                    typeof params.lat === "number" && typeof params.lon === "number"
+                      ? { lat: params.lat, lon: params.lon, zoom: params.zoom || 8 }
+                      : mapCtrlRef.current?.getView?.() || windyInitialView;
+                  windyLastViewRef.current = nextView;
+                  setWindyInitialView(nextView);
+                  setWindyOverlay(
+                    params.overlay && ALLOWED_WINDY_OVERLAYS.includes(params.overlay)
+                      ? params.overlay
+                      : "wind"
+                  );
+                  if (typeof params.marker === "boolean") {
+                    setWindyMarker(params.marker);
+                  }
+                  setWindyRecenterSignal((n) => n + 1);
+                  setWindyEverOpened(true);
+                  setMapType("windy");
+                  setShowAssistant(false);
+                } else {
+                  handleMapTypeChange(params.mapType);
+                }
+              },
+            });
+          }
         }
 
         // Phase 4: Replace route & highlight chosen shelter on the map.
@@ -2178,6 +2316,11 @@ export default function MapPage({
       isOnline,
       ensureActiveChatId,
       appendAndSaveAiTurn,
+      availableDistricts,
+      searchClient,
+      authUser,
+      handleMapTypeChange,
+      windyInitialView,
     ]
   );
 
@@ -2189,6 +2332,15 @@ export default function MapPage({
       const userMsg = { id: `u-${now}`, role: "user", text: reply.label };
       const canNativeShare =
         typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+      if (reply.place && typeof reply.place.latitude === "number" && typeof reply.place.longitude === "number") {
+        aiLastPlaceRef.current = reply.place;
+        const pending = aiPendingPlaceQueryRef.current || reply.label;
+        aiPendingPlaceQueryRef.current = null;
+        mapCtrlRef.current?.map?.setView?.([reply.place.latitude, reply.place.longitude], 12);
+        void handleSendAssistantMessage(pending, { explicitPlace: reply.place });
+        return;
+      }
 
       if (reply.id === "find_shelter") {
         void handleSendAssistantMessage("Find nearest shelter", {
@@ -2338,6 +2490,130 @@ export default function MapPage({
     [ensureActiveChatId, appendAndSaveAiTurn, handleSendAssistantMessage]
   );
 
+  const handleAiActionClick = useCallback(
+    (actionItem) => {
+      if (!actionItem) return;
+
+      if (actionItem.type === "confirm_share") {
+        void handleAiQuickReply({ id: "share_location", label: "Share my location" });
+        return;
+      }
+
+      if (actionItem.type === "locate" && actionItem.target) {
+        setShowAssistant(false);
+        if (actionItem.target.shelter) {
+          handleLocateShelter(actionItem.target.shelter, getShelterKey(actionItem.target.shelter));
+        } else if (
+          typeof actionItem.target.latitude === "number" &&
+          typeof actionItem.target.longitude === "number"
+        ) {
+          setSearchedPlace({
+            name: actionItem.target.name || "Located place",
+            latitude: actionItem.target.latitude,
+            longitude: actionItem.target.longitude,
+          });
+          setShowSearchedPopup(true);
+          mapCtrlRef.current?.map?.setView?.(
+            [actionItem.target.latitude, actionItem.target.longitude],
+            12
+          );
+        } else if (actionItem.target.district) {
+          const refLoc = getDistrictReferenceLocation(hazardState.data, actionItem.target.district);
+          if (refLoc) {
+            mapCtrlRef.current?.map?.setView?.([refLoc.latitude, refLoc.longitude], 10);
+          }
+        }
+        return;
+      }
+
+      if (actionItem.type === "route" && actionItem.shelter) {
+        setShowAssistant(false);
+        handleSelectShelterFromWindow(actionItem.shelter, getShelterKey(actionItem.shelter));
+        return;
+      }
+
+      if (actionItem.type === "telemetry") {
+        setShowAssistant(false);
+        if (actionItem.target?.district) {
+          const refLoc = getDistrictReferenceLocation(hazardState.data, actionItem.target.district);
+          if (refLoc) {
+            mapCtrlRef.current?.map?.setView?.([refLoc.latitude, refLoc.longitude], 10);
+          }
+        } else if (
+          typeof actionItem.target?.latitude === "number" &&
+          typeof actionItem.target?.longitude === "number"
+        ) {
+          setSearchedPlace({
+            name: actionItem.target.name || "Selected place",
+            latitude: actionItem.target.latitude,
+            longitude: actionItem.target.longitude,
+          });
+          setShowSearchedPopup(true);
+          mapCtrlRef.current?.map?.setView?.(
+            [actionItem.target.latitude, actionItem.target.longitude],
+            11
+          );
+          return;
+        }
+        setShowPopup(true);
+        setShowTelemetry(true);
+        return;
+      }
+
+      if (actionItem.type === "action" && actionItem.action) {
+        executeAssistantAction(actionItem.action, {
+          onShowAlerts: () => {
+            setShowAssistant(false);
+            setShowAlerts(true);
+          },
+          onOpenShelters: () => {
+            setShowAssistant(false);
+            setShowSheltersPanel(true);
+          },
+          onOpenHistory: () => {
+            if (authUser) {
+              setAiHistorySignal((n) => n + 1);
+            }
+          },
+          onSwitchMapType: (params) => {
+            if (params.mapType === "windy") {
+              const nextView =
+                typeof params.lat === "number" && typeof params.lon === "number"
+                  ? { lat: params.lat, lon: params.lon, zoom: params.zoom || 8 }
+                  : mapCtrlRef.current?.getView?.() || windyInitialView;
+              windyLastViewRef.current = nextView;
+              setWindyInitialView(nextView);
+              setWindyOverlay(
+                params.overlay && ALLOWED_WINDY_OVERLAYS.includes(params.overlay)
+                  ? params.overlay
+                  : "wind"
+              );
+              if (typeof params.marker === "boolean") {
+                setWindyMarker(params.marker);
+              }
+              setWindyRecenterSignal((n) => n + 1);
+              setWindyEverOpened(true);
+              setMapType("windy");
+              setShowAssistant(false);
+            } else {
+              handleMapTypeChange(params.mapType);
+              setShowAssistant(false);
+            }
+          },
+        });
+      }
+    },
+    [
+      handleAiQuickReply,
+      handleLocateShelter,
+      handleSelectShelterFromWindow,
+      hazardState.data,
+      authUser,
+      handleMapTypeChange,
+      windyInitialView,
+    ]
+  );
+
   function handleBellClick() {
     notifier.requestPermission();
     const nextOpen = !showAlerts;
@@ -2455,7 +2731,7 @@ export default function MapPage({
           <WindyMapFrame
             visible={isWindy}
             initialView={windyInitialView}
-            defaultOverlay="wind"
+            defaultOverlay={windyOverlay}
             marker={windyMarker}
             recenterSignal={windyRecenterSignal}
             locating={windyLocating}
@@ -2821,6 +3097,7 @@ export default function MapPage({
             storageError={aiStorageError}
             onDismissStorageError={() => setAiStorageError(null)}
             menuOpenSignal={aiMenuSignal}
+            historyOpenSignal={aiHistorySignal}
             draft={aiDraftsByChat[aiActiveChatId || NEW_CHAT_DRAFT_KEY] || ""}
             onDraftChange={handleAiDraftChange}
             isAuthenticated={Boolean(authUser)}
@@ -2835,6 +3112,7 @@ export default function MapPage({
             onRenameChat={handleAiRenameChat}
             onDeleteChat={handleAiDeleteChat}
             onQuickReply={handleAiQuickReply}
+            onActionClick={handleAiActionClick}
             onSendMessage={handleSendAssistantMessage}
             onOpenShelterList={() => {
               setShowAssistant(false);

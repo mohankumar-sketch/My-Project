@@ -405,6 +405,7 @@ export async function planAssistantResponse({
   position = null,
   excludedShelterIds = [],
   lastShelterId = null,
+  lastPlace = null,
   weatherEntry = null,
   censusData = null,
   sheltersGeoJson = null,
@@ -600,6 +601,108 @@ export async function planAssistantResponse({
     });
   }
 
+  // Direct UI control intents (handled cleanly without demanding GPS).
+  if (parsed.intent === INTENTS.SWITCH_MAP_TYPE && parsed.mapType) {
+    const params = { mapType: parsed.mapType };
+    if (parsed.mapType === "windy" && hasValidGps) {
+      params.lat = Number(position.latitude.toFixed(2));
+      params.lon = Number(position.longitude.toFixed(2));
+      params.zoom = 8;
+      params.overlay = "wind";
+      params.marker = true;
+    }
+    const label =
+      parsed.mapType === "windy"
+        ? "Windy (wind layer)"
+        : parsed.mapType === "satellite"
+          ? "Satellite"
+          : "Standard";
+    replyParts.push(
+      parsed.mapType === "windy"
+        ? `Switching map to ${label}. Windy uses an embedded map, so only center, zoom, wind overlay, and pin are controlled via URL.`
+        : `Switching map to ${label} view.`
+    );
+    return baseResponse({
+      proposedActions: validateActionList([{ id: ACTION_IDS.SWITCH_MAP_TYPE, params }]),
+    });
+  }
+
+  if (parsed.intent === INTENTS.SHOW_ALERTS) {
+    replyParts.push(
+      parsed.place
+        ? `Here are official alerts for ${parsed.place}. Tap below to open the Alerts panel.`
+        : "Tap below to open the Alerts panel for active weather and IMD/APSDMA warnings."
+    );
+    return baseResponse({
+      proposedActions: validateActionList([
+        {
+          id: ACTION_IDS.SHOW_ALERTS,
+          params: parsed.place ? { district: parsed.place } : {},
+        },
+      ]),
+    });
+  }
+
+  if (parsed.intent === INTENTS.OPEN_HISTORY) {
+    replyParts.push(
+      "Chat history is available for signed-in users. Tap History at the top of the chat panel."
+    );
+    return baseResponse({
+      proposedActions: validateActionList([{ id: ACTION_IDS.OPEN_HISTORY, params: {} }]),
+    });
+  }
+
+  if (parsed.intent === INTENTS.SHARE_LOCATION) {
+    replyParts.push(
+      "I can help you share your location. Nothing is sent until you agree and pick an app."
+    );
+    return baseResponse({
+      proposedActions: validateActionList([{ id: ACTION_IDS.SHARE_LOCATION, params: {} }]),
+    });
+  }
+
+  if (parsed.intent === INTENTS.LOCATE_ON_MAP) {
+    const locateParams = parsed.place
+      ? { district: parsed.place }
+      : hasValidGps
+        ? { latitude: position.latitude, longitude: position.longitude, useGps: true }
+        : { useGps: true };
+    replyParts.push(
+      parsed.place
+        ? `Tap Locate to center the map on ${parsed.place}.`
+        : hasValidGps
+          ? "Tap Locate to center the map on your location."
+          : "Which town or district should I locate on the map?"
+    );
+    return baseResponse({
+      needsClarification: !parsed.place && !hasValidGps,
+      proposedActions: validateActionList([
+        { id: ACTION_IDS.LOCATE_ON_MAP, params: locateParams },
+        ...(parsed.place || hasValidGps
+          ? [{ id: ACTION_IDS.OPEN_TELEMETRY, params: parsed.place ? { district: parsed.place } : { useGps: true } }]
+          : []),
+      ]),
+    });
+  }
+
+  if (parsed.intent === INTENTS.OPEN_TELEMETRY && !hasValidGps) {
+    replyParts.push(
+      parsed.place
+        ? `Tap Telemetry to view live weather readings for ${parsed.place}.`
+        : "Allow location or name a town so I can show live telemetry."
+    );
+    return baseResponse({
+      needsClarification: !parsed.place,
+      proposedActions: validateActionList([
+        {
+          id: ACTION_IDS.OPEN_TELEMETRY,
+          params: parsed.place ? { district: parsed.place } : { useGps: true },
+        },
+        ...(parsed.place ? [{ id: ACTION_IDS.LOCATE_ON_MAP, params: { district: parsed.place } }] : []),
+      ]),
+    });
+  }
+
   // Live-data-only questions ("cyclone eppudu vastundi", "is the road flooded") work with or without GPS.
   if (parsed.intent === INTENTS.CHECK_HAZARD && (parsed.questionType === "cyclone_eta" || parsed.questionType === "road_flood")) {
     const hazardQ = runHazardAgent({ weatherEntry, censusData });
@@ -670,9 +773,19 @@ export async function planAssistantResponse({
     ? shelters.filter((s) => !s.isSample)
     : shelters;
 
-  // Phase 2: "route there" (follow-up) with no lastShelterId and no named place -> ask which shelter/town.
+  // Phase 2 & 3: "route there" (follow-up) uses lastShelterId, or lastPlace if remembered, else asks.
+  const hasValidLastPlace =
+    Boolean(lastPlace) &&
+    isFiniteNumber(lastPlace.latitude) &&
+    isFiniteNumber(lastPlace.longitude);
   const isRouteThereFollowUp = /\broute\s+there\b/i.test(String(message || ""));
-  if (parsed.intent === INTENTS.SHOW_ROUTE && isRouteThereFollowUp && !lastShelterId && !parsed.place) {
+  if (
+    parsed.intent === INTENTS.SHOW_ROUTE &&
+    isRouteThereFollowUp &&
+    !lastShelterId &&
+    !parsed.place &&
+    !hasValidLastPlace
+  ) {
     emitStep("location", "Finding your location...", "warning", "No shelter selected");
     replyParts.push(
       "Which shelter or town would you like a route to? Tap a shelter first or tell me a town name."
@@ -857,6 +970,9 @@ export async function planAssistantResponse({
   } else if (hasValidGps) {
     origin = { latitude: position.latitude, longitude: position.longitude };
     steps.push("Using GPS location");
+  } else if (hasValidLastPlace && isRouteThereFollowUp) {
+    origin = { latitude: lastPlace.latitude, longitude: lastPlace.longitude };
+    steps.push(`Using remembered place: ${lastPlace.name || "previous location"}`);
   } else {
     emitStep("location", "Finding your location...", "warning", "Location not provided");
     replyParts.push(
@@ -967,8 +1083,8 @@ export async function planAssistantResponse({
     });
   }
 
-  // Check hazard here: report zone, source, and IST time directly (never claim GREEN guarantees safety).
-  if (parsed.intent === INTENTS.CHECK_HAZARD) {
+  // Check hazard / open telemetry here: report zone, source, and IST time directly (never claim GREEN guarantees safety).
+  if (parsed.intent === INTENTS.CHECK_HAZARD || parsed.intent === INTENTS.OPEN_TELEMETRY) {
     const zoneLabel =
       freshness.status === "unavailable"
         ? "Unknown"

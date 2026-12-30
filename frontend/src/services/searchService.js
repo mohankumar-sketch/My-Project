@@ -8,6 +8,7 @@
 export const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
 export const SEARCH_CACHE_MAX_ENTRIES = 50;
 export const DEFAULT_NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+export const NOMINATIM_MIN_INTERVAL_MS = 1100; // Nominatim usage policy: max 1 req/sec.
 
 export function isAutocompleteAllowed(geocoderUrl = DEFAULT_NOMINATIM_URL) {
   const url = String(geocoderUrl || "").trim().toLowerCase();
@@ -73,10 +74,12 @@ export function createPlaceSearchClient({
   fetchImpl = (...args) => globalThis.fetch(...args),
   cacheTtlMs = SEARCH_CACHE_TTL_MS,
   maxCacheEntries = SEARCH_CACHE_MAX_ENTRIES,
+  minIntervalMs = NOMINATIM_MIN_INTERVAL_MS,
   now = () => Date.now(),
 } = {}) {
   const cache = new Map();
   let activeController = null;
+  let lastRequestAt = 0;
 
   function getCached(key) {
     const entry = cache.get(key);
@@ -119,6 +122,21 @@ export function createPlaceSearchClient({
     }
 
     cancelPending();
+    // Enforce Nominatim's 1 request/second policy for uncached external queries.
+    const isPublicNominatim = String(geocoderUrl || "").toLowerCase().includes("nominatim.openstreetmap.org");
+    if (isPublicNominatim && lastRequestAt > 0) {
+      const elapsed = now() - lastRequestAt;
+      if (elapsed < minIntervalMs) {
+        return {
+          results: [],
+          fromCache: false,
+          aborted: false,
+          rateLimited: true,
+          error: "Please wait a moment before looking up another address.",
+        };
+      }
+    }
+    lastRequestAt = now();
     const controller = new AbortController();
     activeController = controller;
 

@@ -158,6 +158,7 @@ export async function streamAssistantMessage({
   position = null,
   excludedShelterIds = [],
   lastShelterId = null,
+  lastPlace = null,
   onStep,
   signal,
   fetchImpl = (...args) => globalThis.fetch(...args),
@@ -175,6 +176,16 @@ export async function streamAssistantMessage({
       position,
       excludedShelterIds: Array.isArray(excludedShelterIds) ? excludedShelterIds : [],
       lastShelterId: typeof lastShelterId === "string" && lastShelterId.trim() ? lastShelterId.trim() : null,
+      lastPlace:
+        lastPlace &&
+        typeof lastPlace.latitude === "number" &&
+        typeof lastPlace.longitude === "number"
+          ? {
+              name: typeof lastPlace.name === "string" ? lastPlace.name : null,
+              latitude: lastPlace.latitude,
+              longitude: lastPlace.longitude,
+            }
+          : null,
       stream: true,
     }),
   });

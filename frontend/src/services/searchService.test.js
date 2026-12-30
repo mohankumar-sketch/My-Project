@@ -81,7 +81,7 @@ describe("searchService", () => {
       });
     });
 
-    const client = createPlaceSearchClient({ fetchImpl: fetchMock });
+    const client = createPlaceSearchClient({ fetchImpl: fetchMock, minIntervalMs: 0 });
     const p1 = client.searchPlaces("first");
     const p2 = client.searchPlaces("second");
 
@@ -90,5 +90,32 @@ describe("searchService", () => {
     expect(r1.aborted).toBe(true);
     expect(r2.aborted).toBe(false);
     expect(r2.results[0].title).toBe("Visakhapatnam");
+  });
+
+  it("enforces Nominatim 1 req/sec policy for uncached repeat searches", async () => {
+    let clock = 10_000;
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { place_id: 1, lat: "16.5", lon: "80.6", display_name: "Tenali, Guntur, AP, India" },
+      ],
+    });
+    const client = createPlaceSearchClient({
+      fetchImpl: fetchMock,
+      now: () => clock,
+    });
+
+    const first = await client.searchPlaces("Tenali");
+    expect(first.results).toHaveLength(1);
+
+    clock += 200; // < 1100 ms -> rate limited
+    const tooFast = await client.searchPlaces("Repalle");
+    expect(tooFast.rateLimited).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    clock += 1200; // >= 1100 ms -> allowed
+    const allowed = await client.searchPlaces("Repalle");
+    expect(allowed.rateLimited).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
