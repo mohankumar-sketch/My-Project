@@ -106,6 +106,11 @@ export default function ShelterDetailsBlock({
       onPointerDown={stop}
       onTouchStart={stop}
     >
+      {shelter.isSample && (
+        <div className="ds-shelter-sample-banner" role="note">
+          {shelter.sampleLabel || "Sample - not a real shelter"}
+        </div>
+      )}
       <div className="ds-shelter-details-grid">
         {rows.map((row) => (
           <div

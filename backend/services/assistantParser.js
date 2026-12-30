@@ -77,11 +77,20 @@ const EMERGENCY_PHRASES = Object.freeze([
   "save me",
   "sos",
   "help",
-  // English — drowning / trapped
+  // English — drowning / trapped / urgent flood danger
   "drowning",
   "swept away",
   "trapped",
   "stuck in flood",
+  "stuck on the roof",
+  "stuck on roof",
+  "trapped on the roof",
+  "trapped on roof",
+  "water is entering my house",
+  "water entering my house",
+  "water entering house",
+  "water entered my house",
+  "house is flooded",
   "can't get out",
   "cannot get out",
   // English — injury / medical emergency
@@ -124,6 +133,10 @@ const EMERGENCY_PHRASES = Object.freeze([
   "మునిగిపోయాడు",
   "చిక్కుకున్నాను",
   "చిక్కుకున్నాం",
+  "ఇంట్లో నీళ్లు వస్తున్నాయి",
+  "ఇంట్లోకి నీళ్లు",
+  "పైకప్పుపై చిక్కుకున్నాం",
+  "పైకప్పుపై చిక్కుకున్నాను",
   "కొట్టుకుపోతున్న",
   "కొట్టుకుపోతున్నాడు",
   "గాయం",
@@ -146,9 +159,13 @@ const EMERGENCY_PHRASES = Object.freeze([
   "munigipothunna",
   "munigipothunnadu",
   "chikkukunna",
+  "chikkukunnam",
+  "intlo neellu vastunnayi",
+  "intlo neellu",
+  "intlo water",
   "gayalu",
   "raktham",
-  // Hindi — help / drowning / injury
+  // Hindi — help / drowning / injury / urgent flood danger
   "मदद",
   "मदद करो",
   "बचाओ",
@@ -162,6 +179,10 @@ const EMERGENCY_PHRASES = Object.freeze([
   "फंस गया",
   "फंस गई",
   "फंस गए",
+  "छत पर फंसे हैं",
+  "छत पर फंसा हूं",
+  "घर में पानी आ गया",
+  "घर में पानी भर गया",
   "बह रहा",
   "घायल",
   "चोट",
@@ -187,6 +208,11 @@ const EMERGENCY_PHRASES = Object.freeze([
   "phans gaya",
   "phans gayi",
   "fans gaya",
+  "ghar mein paani aa gaya",
+  "ghar me pani aa gaya",
+  "ghar mein pani aa gaya",
+  "chhat par phanse",
+  "chhat par fanse",
   "ghayal",
   "chot lagi",
   "khoon beh",
@@ -400,12 +426,44 @@ const CHECK_HAZARD_PHRASES = Object.freeze([
   "am i safe",
   "any flood here",
   "cyclone warning",
+  "cyclone eppudu vastundi",
+  "when will the cyclone",
+  "cyclone arrival",
+  "landfall time",
+  "cyclone kab aayega",
+  "is the road flooded",
+  "road flooded",
+  "roads flooded",
+  "water on the road",
+  "రోడ్డు మునిగిందా",
+  "తుఫాను ఎప్పుడు వస్తుంది",
+  "चक्रवात कब आएगा",
+  "सड़क पर पानी है",
   "ప్రమాదం",
   "ప్రమాద జోన్",
   "ఇక్కడ సురక్షితమా",
   "खतरा",
   "क्या यह सुरक्षित है",
   "जोखिम",
+]);
+
+const CYCLONE_ETA_QUESTION_PHRASES = Object.freeze([
+  "cyclone eppudu vastundi",
+  "when will the cyclone",
+  "cyclone arrival",
+  "landfall time",
+  "cyclone kab aayega",
+  "తుఫాను ఎప్పుడు వస్తుంది",
+  "चक्रवात कब आएगा",
+]);
+
+const ROAD_FLOOD_QUESTION_PHRASES = Object.freeze([
+  "is the road flooded",
+  "road flooded",
+  "roads flooded",
+  "water on the road",
+  "రోడ్డు మునిగిందా",
+  "सड़क पर पानी है",
 ]);
 
 const WEATHER_INFO_RULES = Object.freeze([
@@ -677,7 +735,7 @@ function splitIntoClauses(rawMessage) {
   return String(rawMessage || "")
     .slice(0, MAX_MESSAGE_LENGTH)
     .replace(/[\u2018\u2019]/g, "'")
-    .split(/(?:[,.!?;]|(?<![\p{L}\p{M}\p{N}])(?:but|however|except|కానీ|लेकिन|पर)(?![\p{L}\p{M}\p{N}]))/iu)
+    .split(/(?:[,.!?;]|(?<![\p{L}\p{M}\p{N}])(?:but|however|except|కానీ|लेकिन)(?![\p{L}\p{M}\p{N}]))/iu)
     .map((c) => normalizeInput(c))
     .filter(Boolean);
 }
@@ -1016,6 +1074,12 @@ export function parseUserMessage(
 
   const needsAmbulance = medicalCheck.active.length > 0;
   const mapType = switchMapMatch?.mapType ?? null;
+  const questionType =
+    findMatchingPhrases(normalizedText, CYCLONE_ETA_QUESTION_PHRASES).length > 0
+      ? "cyclone_eta"
+      : findMatchingPhrases(normalizedText, ROAD_FLOOD_QUESTION_PHRASES).length > 0
+        ? "road_flood"
+        : null;
 
   return {
     intent,
@@ -1028,6 +1092,7 @@ export function parseUserMessage(
     negatedEmergencyTerms,
     needsAmbulance,
     safetyTopic: safetyMatch?.topic ?? null,
+    questionType,
     weatherFields,
     mapType,
     proposedActions: buildProposedActions({

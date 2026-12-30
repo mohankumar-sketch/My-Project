@@ -151,11 +151,17 @@ export function buildShelterPopupHtml(shelter) {
       ? shelter.facilities.join(", ")
       : "Not listed";
   const isVerified = shelter?.verificationStatus === "verified";
+  const isSample = Boolean(shelter?.isSample);
+  const sampleLabel = shelter?.sampleLabel || "Sample - not a real shelter";
 
   const badgeStyle = isVerified
     ? "background:#dcfce7;color:#166534;border:1px solid #86efac;"
     : "background:#f3f4f6;color:#374151;border:1px solid #d1d5db;";
   const badgeLabel = isVerified ? "Verified" : "Unverified";
+
+  const sampleNote = isSample
+    ? `<div style="margin-bottom:6px;padding:3px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:11px;font-weight:700;">${escapeHtml(sampleLabel)}</div>`
+    : "";
 
   const statusNote = inRedZone
     ? `<div style="margin-top:6px;padding:4px 6px;border-radius:4px;background:#fee2e2;color:#b91c1c;border:1px solid #f87171;font-size:12px;"><strong>Inside red zone, not recommended</strong></div>`
@@ -165,6 +171,7 @@ export function buildShelterPopupHtml(shelter) {
 
   return [
     `<div style="min-width:190px;line-height:1.4;font-size:13px;">`,
+    sampleNote,
     `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">`,
     `<strong>${escapeHtml(name)}</strong>`,
     `<span style="padding:1px 6px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;${badgeStyle}">${badgeLabel}</span>`,
@@ -210,13 +217,17 @@ export function buildShelterIconSvg(
   const unknownBadge = statusUnknown
     ? `<circle cx="25" cy="7" r="5.5" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.2"/><text x="25" y="10.2" text-anchor="middle" font-size="8.2" font-weight="800" font-family="system-ui,sans-serif" fill="#374151">?</text>`
     : "";
+  const sampleBadge = shelter?.isSample
+    ? `<circle cx="7" cy="7" r="5.5" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/><text x="7" y="10" text-anchor="middle" font-size="7.5" font-weight="800" font-family="system-ui,sans-serif" fill="#92400E">S</text>`
+    : "";
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 32 42" style="opacity:${opacity};display:block;filter:drop-shadow(0 2px 4px rgba(15,23,42,0.28));" aria-hidden="true">` +
     highlightRing +
-    `<path d="M16 40.5C16 40.5 29.5 26.2 29.5 15.8C29.5 8.2 23.5 2 16 2C8.5 2 2.5 8.2 2.5 15.8C2.5 26.2 16 40.5 16 40.5Z" fill="${pinColor}" stroke="${pinStroke}" stroke-width="${pinStrokeWidth}" stroke-linejoin="round"/>` +
+    `<path d="M16 40.5C16 40.5 29.5 26.2 29.5 15.8C29.5 8.2 23.5 2 16 2C8.5 2 2.5 8.2 2.5 15.8C2.5 26.2 16 40.5 16 40.5Z" fill="${pinColor}" stroke="${pinStroke}" stroke-width="${pinStrokeWidth}" stroke-linejoin="round"${shelter?.isSample ? ' stroke-dasharray="3 2"' : ""}/>` +
     `<path d="M9.5 16.5L16 10.6L22.5 16.5V22.8H18.4V18.2H13.6V22.8H9.5V16.5Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.6" stroke-linejoin="round"/>` +
     unknownBadge +
+    sampleBadge +
     `</svg>`
   );
 }
@@ -234,6 +245,7 @@ export function buildShelterMarkerIconOptions(shelter, options = {}) {
       "ds-shelter-svg-marker",
       dimmed ? "ds-shelter-svg-marker--red" : "",
       highlighted ? "ds-shelter-svg-marker--highlighted" : "",
+      shelter?.isSample ? "ds-shelter-svg-marker--sample" : "",
     ]
       .filter(Boolean)
       .join(" "),
@@ -985,6 +997,9 @@ export function createShelterMap(container, options = {}) {
             zoom,
           })
         ),
+        title: shelter.isSample
+          ? `${shelter.name || "Shelter"} (${shelter.sampleLabel || "Sample - not a real shelter"})`
+          : shelter.name || "Shelter",
         inRedZone: inRed,
         opacity: 1,
         zIndexOffset: highlighted ? 1000 : 0,
@@ -1046,6 +1061,9 @@ export function createShelterMap(container, options = {}) {
 
     const summaryLines = [
       `<strong>${escapeHtml(routeResult.label || (isApprox ? "approximate, not road route" : "Route"))}</strong>`,
+      routeResult.isSample
+        ? `<strong style="color:#92400e;">${escapeHtml(routeResult.sampleLabel || "Sample - not a real shelter")}</strong>`
+        : null,
       `Distance: ${escapeHtml(routeResult.distanceKm)} km`,
       routeResult.etaMinutes !== null && routeResult.etaMinutes !== undefined
         ? `ETA: ${escapeHtml(routeResult.etaMinutes)} min`

@@ -182,6 +182,43 @@ describe("Phase 1: Multilingual emergencies & negations (run first)", () => {
     assert.equal(r.needsAmbulance, true);
   });
 
+  it("detects urgent cyclone and flood emergencies in English, Telugu, Hindi, and romanised text", () => {
+    const urgentFloodCases = [
+      "water is entering my house",
+      "we are stuck on the roof",
+      "intlo neellu vastunnayi",
+      "ghar mein paani aa gaya",
+      "ఇంట్లో నీళ్లు వస్తున్నాయి",
+      "పైకప్పుపై చిక్కుకున్నాం",
+      "घर में पानी आ गया",
+      "छत पर फंसे हैं",
+    ];
+    for (const msg of urgentFloodCases) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.equal(r.intent, INTENTS.EMERGENCY, msg);
+      assert.equal(r.urgency, "critical", msg);
+      assert.ok(r.proposedActions.some((a) => a.id === ACTION_IDS.CALL_EMERGENCY), msg);
+    }
+  });
+
+  it("classifies live-data cyclone and road-flood questions without false SOS", () => {
+    const eta = parseUserMessage("cyclone eppudu vastundi", { placeDictionary: dictionary });
+    assert.equal(eta.intent, INTENTS.CHECK_HAZARD);
+    assert.equal(eta.questionType, "cyclone_eta");
+
+    const road = parseUserMessage("is the road flooded", { placeDictionary: dictionary });
+    assert.equal(road.intent, INTENTS.CHECK_HAZARD);
+    assert.equal(road.questionType, "road_flood");
+  });
+
+  it("treats fire as unsupported_disaster with Call 112 (no cyclone shelters suggested)", () => {
+    const r = parseUserMessage("fire in house", { placeDictionary: dictionary });
+    assert.equal(r.intent, INTENTS.UNSUPPORTED_DISASTER);
+    assert.equal(r.urgency, "critical");
+    assert.ok(r.proposedActions.some((a) => a.id === ACTION_IDS.CALL_EMERGENCY));
+    assert.ok(!r.proposedActions.some((a) => a.id === ACTION_IDS.LIST_SHELTERS));
+  });
+
   it("treats all 8 stressed emergency edge cases as critical emergencies", () => {
     const criticalCases = [
       { msg: "my friend is not breathing", expectIntent: INTENTS.EMERGENCY, ambulance: true },
@@ -200,6 +237,20 @@ describe("Phase 1: Multilingual emergencies & negations (run first)", () => {
       assert.equal(r.needsAmbulance, tc.ambulance, tc.msg);
       assert.ok(r.proposedActions.some((a) => a.id === ACTION_IDS.CALL_EMERGENCY), tc.msg);
     }
+  });
+
+  it("handles romanized fire emergencies and 'aag nahi hai' negation", () => {
+    for (const msg of ["fire vachindi", "ma intlo mantalu", "ghar mein aag lagi"]) {
+      const r = parseUserMessage(msg, { placeDictionary: dictionary });
+      assert.equal(r.intent, INTENTS.UNSUPPORTED_DISASTER, msg);
+      assert.equal(r.urgency, "critical", msg);
+      assert.ok(r.proposedActions.some((a) => a.id === ACTION_IDS.CALL_EMERGENCY), msg);
+    }
+
+    const neg = parseUserMessage("aag nahi hai", { placeDictionary: dictionary });
+    assert.notEqual(neg.intent, INTENTS.EMERGENCY);
+    assert.notEqual(neg.intent, INTENTS.UNSUPPORTED_DISASTER);
+    assert.ok(neg.negatedEmergencyTerms.includes("aag"));
   });
 
   it("does not treat 'help me find a shelter' as an SOS emergency", () => {

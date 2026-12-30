@@ -199,13 +199,16 @@ describe("assistantService (Phase 2 rules)", () => {
       routeFetcher: makeSimpleRouter({ "SAMPLE-NEAR": 1, "OSM-REAL": 8 }),
       nowMs: TEST_NOW,
     });
-    assert.equal(nonEmergency.chosenShelter.id, "SAMPLE-NEAR");
-    assert.doesNotMatch(nonEmergency.reply, /Sample - not a real shelter/);
+    // Non-emergency still lists real (unverified) shelters before closer samples.
+    assert.equal(nonEmergency.chosenShelter.id, "OSM-REAL");
+    assert.ok(nonEmergency.backupShelter?.isSample);
+    assert.match(nonEmergency.reply, /Sample - not a real shelter/);
     assert.ok(nonEmergency.reply.includes("**Shelter**"));
+    assert.ok(nonEmergency.reply.includes("Unverified"));
     assert.ok(nonEmergency.reply.includes("**Distance and ETA**"));
+    assert.ok(nonEmergency.reply.includes("**Warning**"));
+    assert.ok(nonEmergency.reply.includes("floods"));
     assert.ok(nonEmergency.reply.includes("**Next step**"));
-    // Empty Warning section must be omitted when no warnings apply.
-    assert.ok(!nonEmergency.reply.includes("**Warning**"));
 
     const emergency = await planAssistantResponse({
       message: "I am trapped",
@@ -236,13 +239,15 @@ describe("assistantService (Phase 2 rules)", () => {
     assert.match(quake.reply, /112/);
   });
 
-  it("R5-R8: asks for town or GPS when district has no exact point, multiple match, or no location", async () => {
+  it("R5-R8: lists district shelters without GPS, asks on multiple match or missing location", async () => {
     const distOnly = await planAssistantResponse({
       message: "flood near Anakapalli",
       censusData: TEST_CENSUS,
       sheltersGeoJson: TEST_SHELTERS,
     });
-    assert.equal(distOnly.needsClarification, true);
+    assert.equal(distOnly.needsClarification, false);
+    assert.ok(distOnly.listedShelters.length > 0);
+    assert.ok(distOnly.listedShelters.every((s) => s.district === "Anakapalli"));
     assert.match(distOnly.reply, /town|village|GPS/i);
 
     const multi = await planAssistantResponse({
@@ -301,7 +306,7 @@ describe("assistantService (Phase 2 rules)", () => {
       nowMs: TEST_NOW,
     });
     assert.equal(stale.hazardStatus, "stale");
-    assert.ok(stale.warnings.some((w) => w.includes("2026-12-25T08:00:00.000Z")));
+    assert.ok(stale.warnings.some((w) => w.includes("IST") && w.includes("25 Dec 2026")));
   });
 
   it("R12, R13, R14, R22: excludes RED-zone shelters, prefers clear over ORANGE, picks shortest road route, shows Status unconfirmed", async () => {
@@ -591,7 +596,7 @@ describe("POST /api/assistant/chat route validation", () => {
     assert.equal(insideRed.intent, "check_hazard");
     assert.equal(insideRed.hazardZone, "RED");
     assert.match(insideRed.reply, /Zone: RED/);
-    assert.match(insideRed.reply, /2026-12-25T09:55:00\.000Z/);
+    assert.match(insideRed.reply, /25 Dec 2026.*IST/);
 
     const missing = await planAssistantResponse({
       message: "Check hazard here",
@@ -656,7 +661,7 @@ describe("POST /api/assistant/chat route validation", () => {
     });
     assert.equal(safeCheck.intent, "check_hazard");
     assert.match(safeCheck.reply, /Zone: GREEN/);
-    assert.match(safeCheck.reply, /2026-12-25T09:55:00\.000Z/);
+    assert.match(safeCheck.reply, /25 Dec 2026.*IST/);
     assert.doesNotMatch(safeCheck.reply, /\bsafe\b/i);
 
     const weatherRes = await planAssistantResponse({

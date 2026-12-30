@@ -283,6 +283,17 @@ describe("nearby_shelters", () => {
     expect(byDistance.map((s) => s.id)).not.toContain("red-hit");
     expect(byDistance[0].id).toBe("orange-hit");
 
+    const mixedDemo = [
+      { id: "sample-close", name: "Sample Close", district: "Krishna", latitude: 16.505, longitude: 80.605, isSample: true, verificationStatus: "unverified" },
+      { id: "real-far", name: "Real Far", district: "Guntur", latitude: 16.6, longitude: 80.65, isSample: false, verificationStatus: "unverified" },
+    ];
+    const sortedMixed = getSheltersByDistance({
+      userLocation: USER,
+      shelters: mixedDemo,
+      hazardData: null,
+    });
+    expect(sortedMixed.map((s) => s.id)).toEqual(["real-far", "sample-close"]);
+
     expect(formatShelterAddress({ district: "Bapatla", mandal: "Repalle", village: null })).toBe("Repalle, Bapatla");
     expect(formatShelterAddress({ district: null, mandal: null, village: null })).toBe("Address not listed");
     expect(

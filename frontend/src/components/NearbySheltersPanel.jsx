@@ -42,14 +42,27 @@ export default function NearbySheltersPanel({
   const hasLocation = state !== "location_required";
   const excludedRedZoneCount = nearbyState?.excludedRedZoneCount ?? 0;
 
-  // Base list: nearest first when location is available, otherwise all loaded shelters.
+  // Base list: real (unverified) shelters first, then samples; nearest first when location is available.
   const baseShelters = useMemo(() => {
-    if (allSheltersByDistance.length > 0) return allSheltersByDistance;
-    if (Array.isArray(nearbyState?.nearestShelters) && nearbyState.nearestShelters.length > 0) {
-      return nearbyState.nearestShelters;
-    }
-    return Array.isArray(allShelters) ? allShelters : [];
+    const source =
+      allSheltersByDistance.length > 0
+        ? allSheltersByDistance
+        : Array.isArray(nearbyState?.nearestShelters) && nearbyState.nearestShelters.length > 0
+          ? nearbyState.nearestShelters
+          : Array.isArray(allShelters)
+            ? allShelters
+            : [];
+    return [...source].sort((a, b) => {
+      const sA = a?.isSample ? 1 : 0;
+      const sB = b?.isSample ? 1 : 0;
+      return sA - sB;
+    });
   }, [allSheltersByDistance, nearbyState?.nearestShelters, allShelters]);
+
+  const hasSampleShelters = useMemo(
+    () => baseShelters.some((s) => Boolean(s?.isSample)),
+    [baseShelters]
+  );
 
   const filteredShelters = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
@@ -82,6 +95,9 @@ export default function NearbySheltersPanel({
                 ? "No active hazard zones within 15 km · Sorted nearest first"
                 : `${filteredShelters.length} shelter${filteredShelters.length === 1 ? "" : "s"} · Nearest first`
               : "Location access needed for distances"}
+          </p>
+          <p className="ds-shelters-demo-note" role="note">
+            Demo data{hasSampleShelters ? " · Real shelters shown first, then samples" : ""}
           </p>
         </div>
         <button
@@ -220,6 +236,11 @@ export default function NearbySheltersPanel({
                           )}
                           <span>{isVerified ? "Verified" : "Unverified"}</span>
                         </span>
+                        {shelter?.isSample && (
+                          <span className="ds-shelter-sample-badge">
+                            {shelter.sampleLabel || "Sample - not a real shelter"}
+                          </span>
+                        )}
                       </div>
                       <span className="ds-shelter-address">{address}</span>
                     </div>

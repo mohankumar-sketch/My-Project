@@ -406,6 +406,11 @@ export default function PopupCard({
                     <span className="ds-shelter-name">
                       {shelter.name || "Unnamed shelter"}
                     </span>
+                    {shelter.isSample && (
+                      <span className="ds-shelter-sample-inline">
+                        {shelter.sampleLabel || "Sample - not a real shelter"}
+                      </span>
+                    )}
                   </span>
                   <span className="ds-shelter-distance">
                     {distanceText}

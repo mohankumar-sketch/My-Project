@@ -8,8 +8,37 @@ import {
   buildPlaceDictionary,
   parseUserMessage,
 } from "./assistantParser.js";
+import {
+  ACTION_IDS,
+  validateActionList,
+} from "./assistantActionRegistry.js";
 import { runHazardAgent } from "../agents/hazardAgent.js";
 import { haversineKm } from "../engine/capacityEngine.js";
+
+export function formatIstTimestamp(isoString) {
+  if (!isoString) return "Unavailable";
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) return String(isoString);
+  try {
+    const formatted = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(parsed);
+    return `${formatted} IST`;
+  } catch {
+    return `${isoString}`;
+  }
+}
+
+export const ROUTE_FLOOD_WARNING =
+  "Routes may not reflect floods, waterlogging, or blocked roads. Confirm conditions locally.";
+export const GREEN_SAFETY_CAVEAT =
+  "GREEN does not guarantee safety — conditions can change quickly. Follow official IMD/APSDMA alerts.";
 
 export const AP_BOUNDS = Object.freeze({
   minLat: 12.6,
@@ -213,7 +242,12 @@ export async function fetchOsrmRoadRoute({
 function evaluateHazardFreshness(weatherEntry, hazardOutput, nowMs) {
   const fetchedAt = weatherEntry?.fetchedAt ?? null;
   if (hazardOutput.status === "unavailable" || !fetchedAt) {
-    return { status: "unavailable", fetchedAt, ageWarning: null };
+    return {
+      status: "unavailable",
+      fetchedAt,
+      fetchedAtIst: formatIstTimestamp(fetchedAt),
+      ageWarning: null,
+    };
   }
   const cacheStatus = weatherEntry?.status ?? "ok";
   const parsedMs = Date.parse(fetchedAt);
@@ -226,16 +260,24 @@ function evaluateHazardFreshness(weatherEntry, hazardOutput, nowMs) {
     return {
       status: "stale",
       fetchedAt,
-      ageWarning: `Hazard data is old (last updated: ${fetchedAt}).`,
+      fetchedAtIst: formatIstTimestamp(fetchedAt),
+      ageWarning: `Hazard data is old (last updated: ${formatIstTimestamp(fetchedAt)}).`,
     };
   }
-  return { status: "ok", fetchedAt, ageWarning: null };
+  return {
+    status: "ok",
+    fetchedAt,
+    fetchedAtIst: formatIstTimestamp(fetchedAt),
+    ageWarning: null,
+  };
 }
 
 function formatShelterNameWithTags(shelter) {
   const addrParts = [shelter.village, shelter.mandal, shelter.district].filter(Boolean);
   const addr = addrParts.length > 0 ? ` (${addrParts.join(", ")})` : "";
-  return `${shelter.name}${addr} — Status unconfirmed`;
+  const verTag = shelter.verificationStatus === "verified" ? "Verified" : "Unverified";
+  const sampleTag = shelter.isSample ? ` — ${SAMPLE_SHELTER_LABEL}` : "";
+  return `${shelter.name}${addr}${sampleTag} — ${verTag}, Status unconfirmed`;
 }
 
 function buildBulletReply({
@@ -255,8 +297,9 @@ function buildBulletReply({
     shelterLines.push(`• ${formatShelterNameWithTags(shelter)}`);
   }
   if (backupShelter) {
+    const backupSample = backupShelter.isSample ? ` — ${SAMPLE_SHELTER_LABEL}` : "";
     shelterLines.push(
-      `• Backup: ${backupShelter.name} (${backupShelter.distanceKm} km, Status unconfirmed)`
+      `• Backup: ${backupShelter.name}${backupSample} (${backupShelter.distanceKm} km, Status unconfirmed)`
     );
   }
   if (shelterLines.length > 1) {
@@ -429,15 +472,19 @@ export async function planAssistantResponse({
     progressSteps,
     warnings,
     intent: parsed.intent,
+    language: parsed.language || "en",
     urgency: parsed.urgency,
     specialNeeds: parsed.specialNeeds,
     place: parsed.place,
     chosenShelter: null,
+    listedShelters: [],
     backupShelter: null,
     alternativeShelters: [],
     route: null,
     hazardStatus: "unavailable",
     hazardDataTimestamp: weatherEntry?.fetchedAt ?? null,
+    hazardDataTimestampIst: formatIstTimestamp(weatherEntry?.fetchedAt ?? null),
+    proposedActions: validateActionList(parsed.proposedActions || []),
     needsClarification: false,
     showMenu: false,
     ...overrides,
@@ -537,13 +584,70 @@ export async function planAssistantResponse({
     return baseResponse({ showMenu: true });
   }
 
-  // R4: Unsupported disaster (fire / earthquake)
+  // R4: Unsupported disaster (fire / earthquake / other non-flood/cyclone disasters).
+  // Show Call 112, state ALERTX only covers cyclones and floods, and NEVER suggest cyclone shelters.
   if (parsed.intent === INTENTS.UNSUPPORTED_DISASTER) {
     replyParts.push(
-      "Call 112 now. AlertX AI only covers floods and cyclones in Andhra Pradesh. Move to a safe spot if you can. Are you in immediate danger?"
+      "Call 112 now. ALERTX only covers cyclones and floods in Andhra Pradesh, so I will not suggest cyclone shelters for this. Move to a safe spot if you can. Are you in immediate danger?"
     );
     warnings.push("Unsupported disaster type: call 112 immediately.");
-    return baseResponse();
+    return baseResponse({
+      chosenShelter: null,
+      listedShelters: [],
+      proposedActions: validateActionList([
+        { id: ACTION_IDS.CALL_EMERGENCY, params: { number: "112" } },
+      ]),
+    });
+  }
+
+  // Live-data-only questions ("cyclone eppudu vastundi", "is the road flooded") work with or without GPS.
+  if (parsed.intent === INTENTS.CHECK_HAZARD && (parsed.questionType === "cyclone_eta" || parsed.questionType === "road_flood")) {
+    const hazardQ = runHazardAgent({ weatherEntry, censusData });
+    const freshnessQ = evaluateHazardFreshness(weatherEntry, hazardQ, nowMs);
+    const hasPoint = hasValidGps && isWithinAndhraPradesh(position.latitude, position.longitude);
+    const qZone = hasPoint && freshnessQ.status !== "unavailable"
+      ? pointInAnyFeature(position.latitude, position.longitude, extractZoneFeatures(hazardQ, "RED"))
+        ? "RED"
+        : pointInAnyFeature(position.latitude, position.longitude, extractZoneFeatures(hazardQ, "ORANGE"))
+          ? "ORANGE"
+          : pointInAnyFeature(position.latitude, position.longitude, extractZoneFeatures(hazardQ, "GREEN"))
+            ? "GREEN"
+            : "Unknown"
+      : "Unknown";
+    const sourceText = freshnessQ.status === "unavailable" ? "Unavailable" : "Open-Meteo";
+
+    if (parsed.questionType === "cyclone_eta") {
+      replyParts.push(
+        [
+          "**Cyclone arrival time**",
+          "• Live cyclone arrival / landfall ETA is not available from this app's weather feed.",
+          `• Current local zone: ${qZone} (Source: ${sourceText}, Updated: ${freshnessQ.fetchedAtIst})`,
+          "**Warning**",
+          "• Do not guess timing — follow official IMD / APSDMA bulletins.",
+          ...(qZone === "GREEN" ? [`• ${GREEN_SAFETY_CAVEAT}`] : []),
+          ...(freshnessQ.ageWarning ? [`• ${freshnessQ.ageWarning}`] : []),
+        ].join("\n")
+      );
+    } else {
+      replyParts.push(
+        [
+          "**Road flooding status**",
+          "• Live road-flooding and blockage data is not available in ALERTX.",
+          `• Current local zone: ${qZone} (Source: ${sourceText}, Updated: ${freshnessQ.fetchedAtIst})`,
+          "**Warning**",
+          "• Do not walk or drive through floodwater. Confirm road conditions locally.",
+          ...(qZone === "GREEN" ? [`• ${GREEN_SAFETY_CAVEAT}`] : []),
+          ...(freshnessQ.ageWarning ? [`• ${freshnessQ.ageWarning}`] : []),
+        ].join("\n")
+      );
+    }
+
+    return baseResponse({
+      hazardZone: qZone,
+      hazardStatus: freshnessQ.status,
+      hazardDataTimestamp: freshnessQ.fetchedAt,
+      hazardDataTimestampIst: freshnessQ.fetchedAtIst,
+    });
   }
 
   // Step: Finding your location...
@@ -553,16 +657,193 @@ export async function planAssistantResponse({
   if (parsed.matchedPlaces.length > 1) {
     emitStep("location", "Finding your location...", "warning", "Multiple places matched");
     replyParts.push(
-      `You mentioned ${parsed.matchedPlaces.join(", ")}. Which one are you in right now?`
+      `Multiple places matched: ${parsed.matchedPlaces.join(", ")}. Which one do you mean?`
     );
     if (hasSpecialNeeds) replyParts.push(warnings[warnings.length - 1]);
     return baseResponse({ needsClarification: true });
   }
 
+  // Demo data: keep sample/illustrative shelters visible for non-urgent requests,
+  // listed after real (unverified) shelters and clearly labelled.
+  // In urgent flood/cyclone emergencies, never direct the user to a sample shelter.
+  const availableShelters = emergencyPrefix
+    ? shelters.filter((s) => !s.isSample)
+    : shelters;
+
+  // Phase 2: "route there" (follow-up) with no lastShelterId and no named place -> ask which shelter/town.
+  const isRouteThereFollowUp = /\broute\s+there\b/i.test(String(message || ""));
+  if (parsed.intent === INTENTS.SHOW_ROUTE && isRouteThereFollowUp && !lastShelterId && !parsed.place) {
+    emitStep("location", "Finding your location...", "warning", "No shelter selected");
+    replyParts.push(
+      "Which shelter or town would you like a route to? Tap a shelter first or tell me a town name."
+    );
+    if (hasSpecialNeeds) replyParts.push(warnings[warnings.length - 1]);
+    return baseResponse({
+      needsClarification: true,
+      proposedActions: validateActionList([
+        { id: ACTION_IDS.OPEN_SHELTERS_PANEL, params: {} },
+      ]),
+    });
+  }
+
+  // Phase 2: District-only shelter listing (no GPS required!).
+  // Strictly lists ONLY that district's real (non-sample) shelters.
+  const isDistrictShelterQuery =
+    Boolean(parsed.place) &&
+    (parsed.intent === INTENTS.FIND_SHELTER || parsed.intent === INTENTS.ANOTHER_SHELTER);
+  const gpsInsideRequestedDistrict =
+    Boolean(parsed.place) &&
+    hasValidGps &&
+    isGpsInsideDistrict(position, parsed.place, censusDistricts);
+
+  if (isDistrictShelterQuery && !gpsInsideRequestedDistrict) {
+    emitStep("location", "Finding your location...", "done");
+    emitStep("hazards", "Checking hazard zones...", "running");
+    const hazardOutputDist = runHazardAgent({ weatherEntry, censusData });
+    const freshnessDist = evaluateHazardFreshness(weatherEntry, hazardOutputDist, nowMs);
+    const distRedFeatures = extractZoneFeatures(hazardOutputDist, "RED");
+    const distOrangeFeatures = extractZoneFeatures(hazardOutputDist, "ORANGE");
+    const distGreenFeatures = extractZoneFeatures(hazardOutputDist, "GREEN");
+
+    if (freshnessDist.status === "unavailable") {
+      emitStep("hazards", "Checking hazard zones...", "warning", "Weather data unavailable");
+    } else if (freshnessDist.ageWarning) {
+      emitStep("hazards", "Checking hazard zones...", "warning", "Weather data is old");
+    } else {
+      emitStep("hazards", "Checking hazard zones...", "done");
+    }
+
+    const districtAll = shelters.filter(
+      (s) => String(s.district || "").toLowerCase() === parsed.place.toLowerCase()
+    );
+    const districtPool = emergencyPrefix
+      ? districtAll.filter((s) => !s.isSample)
+      : districtAll;
+    const districtSamplesExcluded = districtAll.length - districtPool.length;
+    const districtExcludedRed = districtPool.filter((s) =>
+      pointInAnyFeature(s.latitude, s.longitude, distRedFeatures)
+    );
+    const districtEligible = districtPool
+      .filter((s) => !pointInAnyFeature(s.latitude, s.longitude, distRedFeatures))
+      .sort((a, b) => (a.isSample === b.isSample ? 0 : a.isSample ? 1 : -1));
+    const districtSampleCount = districtEligible.filter((s) => s.isSample).length;
+
+    // Check district hazard zone summary if available.
+    const distFeatures = Array.isArray(hazardOutputDist?.outputs?.zones?.districts?.features)
+      ? hazardOutputDist.outputs.zones.districts.features
+      : [];
+    const distFeature = distFeatures.find(
+      (f) => String(f?.properties?.district || "").toLowerCase() === parsed.place.toLowerCase()
+    );
+    const distZone =
+      freshnessDist.status === "unavailable"
+        ? "Unknown"
+        : distFeature?.properties?.zone || "Unknown";
+
+    const actions = [
+      { id: ACTION_IDS.OPEN_SHELTERS_PANEL, params: { district: parsed.place } },
+      { id: ACTION_IDS.CHECK_HAZARD, params: { district: parsed.place } },
+    ];
+
+    if (districtEligible.length === 0) {
+      actions.unshift({ id: ACTION_IDS.CALL_EMERGENCY, params: { number: "112" } });
+      const lines = [
+        `**Shelters in ${parsed.place}**`,
+        emergencyPrefix
+          ? `• No real shelters are currently listed for ${parsed.place}.`
+          : `• No shelters are currently listed for ${parsed.place}.`,
+      ];
+      if (districtSamplesExcluded > 0) {
+        lines.push(
+          `• ${districtSamplesExcluded} sample record(s) skipped because this is an urgent emergency.`
+        );
+      }
+      if (districtExcludedRed.length > 0) {
+        lines.push(`• ${districtExcludedRed.length} shelter(s) excluded inside a RED hazard zone.`);
+      }
+      lines.push(`• District hazard zone: ${distZone} (Updated: ${freshnessDist.fetchedAtIst})`);
+      if (distZone === "GREEN") {
+        lines.push(`• ${GREEN_SAFETY_CAVEAT}`);
+      } else if (distZone === "Unknown") {
+        lines.push("• Hazard data is unavailable. Do not assume the area is safe.");
+      }
+      lines.push("**Next step**", "• Call 112 for emergency assistance, or confirm official APSDMA shelters locally.");
+      replyParts.push(lines.join("\n"));
+      warnings.push(
+        emergencyPrefix
+          ? `No real shelters available for ${parsed.place}. Call 112 in an emergency.`
+          : `No shelters available for ${parsed.place}. Call 112 in an emergency.`
+      );
+      return baseResponse({
+        hazardZone: distZone,
+        hazardStatus: distZone === "Unknown" ? "unavailable" : freshnessDist.status,
+        hazardDataTimestamp: freshnessDist.fetchedAt,
+        hazardDataTimestampIst: freshnessDist.fetchedAtIst,
+        listedShelters: [],
+        proposedActions: validateActionList(actions),
+      });
+    }
+
+    const lines = [
+      `**Shelters in ${parsed.place} (${districtEligible.length})**`,
+      ...districtEligible.map((s) => {
+        const inOrange = pointInAnyFeature(s.latitude, s.longitude, distOrangeFeatures);
+        const inGreen = pointInAnyFeature(s.latitude, s.longitude, distGreenFeatures);
+        const zNote = inOrange ? " [ORANGE zone]" : inGreen ? " [GREEN zone]" : "";
+        return `• ${formatShelterNameWithTags(s)}${zNote}`;
+      }),
+    ];
+    const distWarnings = [];
+    if (districtSampleCount > 0) {
+      distWarnings.push(
+        `Demo data: ${districtSampleCount} shelter(s) labelled "${SAMPLE_SHELTER_LABEL}" are for demonstration only.`
+      );
+    }
+    if (districtSamplesExcluded > 0) {
+      distWarnings.push(
+        `${districtSamplesExcluded} sample record(s) skipped because this is an urgent emergency.`
+      );
+    }
+    if (districtExcludedRed.length > 0) {
+      distWarnings.push(`${districtExcludedRed.length} shelter(s) excluded inside a RED hazard zone.`);
+    }
+    if (distZone === "GREEN") {
+      distWarnings.push(GREEN_SAFETY_CAVEAT);
+    } else if (distZone === "RED") {
+      distWarnings.push("District is in a RED hazard zone — call 112 if unable to evacuate safely.");
+      actions.unshift({ id: ACTION_IDS.CALL_EMERGENCY, params: { number: "112" } });
+    } else if (distZone === "ORANGE") {
+      distWarnings.push("District is in an ORANGE alert zone — prepare to evacuate carefully.");
+    } else {
+      distWarnings.push("Hazard status is unknown (weather data unavailable).");
+    }
+    if (freshnessDist.ageWarning) distWarnings.push(freshnessDist.ageWarning);
+
+    lines.push(`• District hazard zone: ${distZone} (Updated: ${freshnessDist.fetchedAtIst})`);
+    if (distWarnings.length > 0) {
+      lines.push("**Warning**", ...distWarnings.map((w) => `• ${w}`));
+      warnings.push(...distWarnings);
+    }
+    lines.push("**Next step**", "• Enable GPS or share your town for road distance and route.");
+
+    replyParts.push(lines.join("\n"));
+    actions.push({ id: ACTION_IDS.LOCATE_ON_MAP, params: { district: parsed.place } });
+
+    return baseResponse({
+      hazardZone: distZone,
+      hazardStatus: distZone === "Unknown" ? "unavailable" : freshnessDist.status,
+      hazardDataTimestamp: freshnessDist.fetchedAt,
+      hazardDataTimestampIst: freshnessDist.fetchedAtIst,
+      chosenShelter: { ...districtEligible[0], statusLabel: "Status unconfirmed" },
+      listedShelters: districtEligible.map((s) => ({ ...s, statusLabel: "Status unconfirmed" })),
+      proposedActions: validateActionList(actions),
+    });
+  }
+
   // R5 / R6 / R7: Resolve exact origin coordinates without guessing.
   let origin = null;
   if (parsed.place) {
-    if (hasValidGps && isGpsInsideDistrict(position, parsed.place, censusDistricts)) {
+    if (gpsInsideRequestedDistrict) {
       origin = { latitude: position.latitude, longitude: position.longitude };
       steps.push(`Using GPS location inside ${parsed.place}`);
     } else {
@@ -674,7 +955,7 @@ export async function planAssistantResponse({
     if (fields.includes("elevation")) {
       lines.push(`• Elevation: ${formatElevationM(vals.elevationM)}`);
     }
-    lines.push(`• Last updated: ${freshness.fetchedAt ?? "Unavailable"}`);
+    lines.push(`• Last updated: ${freshness.fetchedAtIst}`);
 
     replyParts.length = 0;
     replyParts.push(lines.join("\n"));
@@ -682,10 +963,11 @@ export async function planAssistantResponse({
     return baseResponse({
       hazardStatus: freshness.status,
       hazardDataTimestamp: freshness.fetchedAt,
+      hazardDataTimestampIst: freshness.fetchedAtIst,
     });
   }
 
-  // Check hazard here: report zone and last updated time directly (never claim an area is "safe").
+  // Check hazard here: report zone, source, and IST time directly (never claim GREEN guarantees safety).
   if (parsed.intent === INTENTS.CHECK_HAZARD) {
     const zoneLabel =
       freshness.status === "unavailable"
@@ -697,7 +979,7 @@ export async function planAssistantResponse({
             : originInGreen
               ? "GREEN"
               : "Unknown";
-    const updatedText = freshness.fetchedAt ?? "Unavailable";
+    const updatedText = freshness.fetchedAtIst;
     const hazardWarnings = [];
     if (zoneLabel === "Unknown") {
       hazardWarnings.push("Hazard data is missing or unavailable. Do not rely on this as an all-clear.");
@@ -709,7 +991,7 @@ export async function planAssistantResponse({
     } else if (zoneLabel === "ORANGE") {
       hazardWarnings.push("Your current area is inside an ORANGE alert zone — stay ready to evacuate.");
     } else if (zoneLabel === "GREEN") {
-      hazardWarnings.push("Conditions can change quickly — follow official IMD/APSDMA updates.");
+      hazardWarnings.push(GREEN_SAFETY_CAVEAT);
     }
 
     const nextStep =
@@ -724,6 +1006,7 @@ export async function planAssistantResponse({
     const lines = [
       "**Hazard status**",
       `• Zone: ${zoneLabel}`,
+      `• Source: ${freshness.status === "unavailable" ? "Unavailable" : "Open-Meteo"}`,
       `• Last updated: ${updatedText}`,
     ];
     if (hazardWarnings.length > 0) {
@@ -738,10 +1021,12 @@ export async function planAssistantResponse({
       hazardZone: zoneLabel,
       hazardStatus: zoneLabel === "Unknown" ? "unavailable" : freshness.status,
       hazardDataTimestamp: freshness.fetchedAt,
+      hazardDataTimestampIst: freshness.fetchedAtIst,
     });
   }
 
-  // Filter shelters: exclude already-shown IDs (R20) and shelters inside RED zones (R12)
+  // Filter shelters: exclude already-shown IDs (R20) and RED zones (R12).
+  // Demo data keeps samples visible for non-urgent replies; urgent emergencies only use real shelters.
   steps.push("Finding nearby shelters");
   emitStep("shelters", "Screening shelters against hazard zones...", "running");
   const excludedSet = new Set(
@@ -752,15 +1037,15 @@ export async function planAssistantResponse({
           .map((id) => id.trim().toLowerCase())
   );
 
-  // In emergency replies, restrict recommendations strictly to the real OpenStreetMap shelters.
-  let emergencySampleSkipped = 0;
-  let eligibleShelters = shelters;
-  if (emergencyPrefix) {
-    eligibleShelters = shelters.filter((s) => !s.isSample);
-    emergencySampleSkipped = shelters.length - eligibleShelters.length;
-    if (emergencySampleSkipped > 0) {
-      steps.push("Restricted emergency options to OpenStreetMap shelters");
-    }
+  // Strictly scope to the named district if provided.
+  let eligibleShelters = availableShelters;
+  if (parsed.place) {
+    eligibleShelters = availableShelters.filter(
+      (s) => String(s.district || "").toLowerCase() === parsed.place.toLowerCase()
+    );
+  }
+  if (emergencyPrefix && shelters.length > availableShelters.length) {
+    steps.push("Skipped sample shelters for urgent emergency");
   }
 
   let excludedRedCount = 0;
@@ -813,8 +1098,9 @@ export async function planAssistantResponse({
     warnings.push(`Excluded ${excludedRedCount} shelter(s) located inside a RED hazard zone.`);
   }
 
-  // R13: Prefer clear (non-ORANGE) shelters ahead of ORANGE-zone shelters, then nearest distance.
+  // List real (unverified) shelters first, then samples; within each, clear before ORANGE, then nearest.
   candidates.sort((a, b) => {
+    if (a.isSample !== b.isSample) return a.isSample ? 1 : -1;
     if (a.inOrangeZone !== b.inOrangeZone) return a.inOrangeZone ? 1 : -1;
     return a.straightLineKm - b.straightLineKm;
   });
@@ -827,9 +1113,11 @@ export async function planAssistantResponse({
       "No shelters outside RED zones"
     );
     replyParts.push(
-      parsed.intent === INTENTS.ANOTHER_SHELTER
-        ? "No other suitable shelters remain outside RED hazard zones."
-        : "No suitable shelters are available outside RED hazard zones. Call 112 for assistance."
+      emergencyPrefix
+        ? "No real shelters are available outside RED hazard zones. Stay safe and call 112 for rescue — I will not direct you to a sample shelter."
+        : parsed.intent === INTENTS.ANOTHER_SHELTER
+          ? "No other suitable shelters remain outside RED hazard zones."
+          : "No suitable shelters are available outside RED hazard zones. Call 112 for assistance."
     );
     if (freshness.status === "unavailable") {
       replyParts.push("Hazard status is unknown (live weather data unavailable).");
@@ -917,9 +1205,13 @@ export async function planAssistantResponse({
           etaMinutes: best.etaMinutes,
           avoidsRedZones: true,
           crossesOrangeZone: crossesOrange,
+          isSample: Boolean(candidate.isSample),
+          sampleLabel: candidate.isSample ? SAMPLE_SHELTER_LABEL : null,
           warning: crossesOrange
             ? "Route or shelter is in an ORANGE alert zone — proceed with caution."
-            : null,
+            : candidate.isSample
+              ? SAMPLE_SHELTER_LABEL
+              : null,
         },
       };
 
@@ -948,8 +1240,14 @@ export async function planAssistantResponse({
     }
   }
 
-  validClearRoutes.sort((a, b) => a.route.distanceKm - b.route.distanceKm);
-  validOrangeRoutes.sort((a, b) => a.route.distanceKm - b.route.distanceKm);
+  const rankSort = (a, b) => {
+    if (Boolean(a.shelter.isSample) !== Boolean(b.shelter.isSample)) {
+      return a.shelter.isSample ? 1 : -1;
+    }
+    return a.route.distanceKm - b.route.distanceKm;
+  };
+  validClearRoutes.sort(rankSort);
+  validOrangeRoutes.sort(rankSort);
 
   const ranked = [...validClearRoutes, ...validOrangeRoutes];
 
@@ -975,14 +1273,18 @@ export async function planAssistantResponse({
       "warning",
       "Routing unavailable — straight-line fallback"
     );
+    const fallbackSort = (a, b) => {
+      if (Boolean(a.isSample) !== Boolean(b.isSample)) return a.isSample ? 1 : -1;
+      return a.straightLineKm - b.straightLineKm;
+    };
     const sortedFallback = preferredLastShelter
       ? [
           preferredLastShelter,
           ...candidates
             .filter((c) => c.id !== preferredLastShelter.id)
-            .sort((a, b) => a.straightLineKm - b.straightLineKm),
+            .sort(fallbackSort),
         ]
-      : [...candidates].sort((a, b) => a.straightLineKm - b.straightLineKm);
+      : [...candidates].sort(fallbackSort);
     const chosen = {
       ...sortedFallback[0],
       distanceKm: sortedFallback[0].straightLineKm,
@@ -1009,6 +1311,9 @@ export async function planAssistantResponse({
     }
 
     const warningNotes = ["Road routing unavailable — not a road route."];
+    if (chosen.isSample) {
+      warningNotes.push(`Demo data: ${SAMPLE_SHELTER_LABEL}.`);
+    }
     if (freshness.status === "unavailable") {
       warningNotes.push("Hazard status is unknown (live weather unavailable; never assume the area is safe).");
     } else if (freshness.ageWarning) {
@@ -1063,7 +1368,11 @@ export async function planAssistantResponse({
         distanceKm: chosen.straightLineKm,
         etaMinutes: null,
         avoidsRedZones: true,
-        warning: "Straight-line fallback — not a road route.",
+        isSample: Boolean(chosen.isSample),
+        sampleLabel: chosen.isSample ? SAMPLE_SHELTER_LABEL : null,
+        warning: chosen.isSample
+          ? `Straight-line fallback — not a road route. ${SAMPLE_SHELTER_LABEL}.`
+          : "Straight-line fallback — not a road route.",
       },
       hazardStatus: freshness.status,
       hazardDataTimestamp: freshness.fetchedAt,
@@ -1083,7 +1392,10 @@ export async function planAssistantResponse({
   }
 
   const etaText = best.route.etaMinutes !== null ? `~${best.route.etaMinutes} min` : null;
-  const warningNotes = [];
+  const warningNotes = [ROUTE_FLOOD_WARNING];
+  if (best.shelter.isSample) {
+    warningNotes.push(`Demo data: ${SAMPLE_SHELTER_LABEL}.`);
+  }
   if (freshness.status === "unavailable") {
     warningNotes.push("Hazard status is unknown (live weather unavailable; never assume the area is safe).");
   } else if (freshness.ageWarning) {

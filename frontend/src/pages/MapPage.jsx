@@ -2655,7 +2655,17 @@ export default function MapPage({
               <div className="ds-route-bar-text">
                 <strong>{routeInfo.label}:</strong> {routeInfo.distanceKm} km
                 {routeInfo.etaMinutes !== null ? ` · ETA ${routeInfo.etaMinutes} min` : ""}
-                {routeInfo.warning ? ` — ${routeInfo.warning}` : ""}
+                {(selectedShelter?.isSample || routeInfo?.isSample)
+                  ? ` · ${selectedShelter?.sampleLabel || routeInfo?.sampleLabel || "Sample - not a real shelter"}`
+                  : ""}
+                {routeInfo.warning &&
+                !(
+                  (selectedShelter?.isSample || routeInfo?.isSample) &&
+                  routeInfo.warning ===
+                    (selectedShelter?.sampleLabel || routeInfo?.sampleLabel || "Sample - not a real shelter")
+                )
+                  ? ` — ${routeInfo.warning}`
+                  : ""}
               </div>
               <button
                 type="button"

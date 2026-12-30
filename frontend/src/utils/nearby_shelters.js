@@ -249,6 +249,9 @@ export function computeNearbyShelters({
   }
 
   const sortByDistance = (a, b) => {
+    const sA = a.isSample ? 1 : 0;
+    const sB = b.isSample ? 1 : 0;
+    if (sA !== sB) return sA - sB;
     if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
     const vA = a.verificationStatus === "verified" ? 0 : 1;
     const vB = b.verificationStatus === "verified" ? 0 : 1;
@@ -363,6 +366,9 @@ function enrichShelterRecord(shelter, userLocation, redZoneFeatures) {
 }
 
 function sortSheltersNearestFirst(a, b) {
+  const sA = a.isSample ? 1 : 0;
+  const sB = b.isSample ? 1 : 0;
+  if (sA !== sB) return sA - sB;
   const dA = typeof a.distanceKm === "number" ? a.distanceKm : Number.POSITIVE_INFINITY;
   const dB = typeof b.distanceKm === "number" ? b.distanceKm : Number.POSITIVE_INFINITY;
   if (dA !== dB) return dA - dB;

@@ -1,8 +1,13 @@
 import { describe, it, expect } from "vitest";
-import {
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ShelterDetailsBlock, {
   buildGoogleMapsDirectionsUrl,
   buildShelterDetailRows,
 } from "./ShelterDetailsBlock.jsx";
+import NearbySheltersPanel from "./NearbySheltersPanel.jsx";
+import SelectedShelterCard from "./SelectedShelterCard.jsx";
+import PopupCard from "./PopupCard.jsx";
 
 describe("ShelterDetailsBlock helpers", () => {
   it("shows real fields and uses Unconfirmed for missing beds, capacity, facilities, and status", () => {
@@ -59,5 +64,51 @@ describe("ShelterDetailsBlock helpers", () => {
     });
     expect(noOrigin).not.toContain("origin=");
     expect(buildGoogleMapsDirectionsUrl({ destination: null })).toBeNull();
+  });
+
+  it("renders 'Sample - not a real shelter' and 'Demo data' note, listing real shelters first", () => {
+    const sample = {
+      id: "sample-1",
+      name: "Demo Shelter",
+      district: "Nellore",
+      latitude: 14.44,
+      longitude: 79.98,
+      verificationStatus: "unverified",
+      isSample: true,
+      sampleLabel: "Sample - not a real shelter",
+    };
+    const real = {
+      id: "real-1",
+      name: "Real OSM Shelter",
+      district: "Konaseema",
+      latitude: 16.58,
+      longitude: 82.0,
+      verificationStatus: "unverified",
+      isSample: false,
+      sampleLabel: null,
+    };
+
+    const detailsHtml = renderToStaticMarkup(createElement(ShelterDetailsBlock, { shelter: sample }));
+    expect(detailsHtml).toContain("Sample - not a real shelter");
+
+    const panelHtml = renderToStaticMarkup(
+      createElement(NearbySheltersPanel, {
+        nearbyState: { state: "location_required" },
+        allShelters: [sample, real],
+      })
+    );
+    expect(panelHtml).toContain("Demo data");
+    expect(panelHtml).toContain("Sample - not a real shelter");
+    expect(panelHtml.indexOf("Real OSM Shelter")).toBeLessThan(panelHtml.indexOf("Demo Shelter"));
+
+    const cardHtml = renderToStaticMarkup(
+      createElement(SelectedShelterCard, { shelter: sample })
+    );
+    expect(cardHtml).toContain("Sample - not a real shelter");
+
+    const nearestHtml = renderToStaticMarkup(
+      createElement(PopupCard, { title: "You are here", shelters: [sample] })
+    );
+    expect(nearestHtml).toContain("Sample - not a real shelter");
   });
 });

@@ -178,6 +178,9 @@ export function findNearestSafeShelters({
   }
 
   candidates.sort((a, b) => {
+    const sA = a.isSample ? 1 : 0;
+    const sB = b.isSample ? 1 : 0;
+    if (sA !== sB) return sA - sB;
     if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
     const vA = a.verificationStatus === "verified" ? 0 : 1;
     const vB = b.verificationStatus === "verified" ? 0 : 1;
@@ -222,6 +225,8 @@ export function buildStraightLineRoute({
     etaMinutes: null,
     avoidsRedZones: redZoneCrossings === 0,
     redZoneCrossings,
+    isSample: Boolean(shelter?.isSample),
+    sampleLabel: shelter?.isSample ? "Sample - not a real shelter" : null,
     warning:
       warning ||
       (redZoneCrossings > 0
@@ -296,6 +301,8 @@ async function tryOrsRoute({
     etaMinutes: Math.round(summary.duration / 60),
     avoidsRedZones: redZoneCrossings === 0,
     redZoneCrossings,
+    isSample: Boolean(shelter?.isSample),
+    sampleLabel: shelter?.isSample ? "Sample - not a real shelter" : null,
     warning:
       redZoneCrossings > 0
         ? "No fully RED-zone-free route returned; verify road safety with officials."
@@ -363,6 +370,8 @@ async function tryOsrmRoute({
     etaMinutes: best.etaMinutes,
     avoidsRedZones: best.redZoneCrossings === 0,
     redZoneCrossings: best.redZoneCrossings,
+    isSample: Boolean(shelter?.isSample),
+    sampleLabel: shelter?.isSample ? "Sample - not a real shelter" : null,
     warning:
       best.redZoneCrossings > 0
         ? "All available road routes intersect a RED hazard zone; follow official diversions."
