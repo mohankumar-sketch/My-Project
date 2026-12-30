@@ -278,8 +278,7 @@ function formatShelterNameWithTags(shelter) {
   const addrParts = [shelter.village, shelter.mandal, shelter.district].filter(Boolean);
   const addr = addrParts.length > 0 ? ` (${addrParts.join(", ")})` : "";
   const verTag = shelter.verificationStatus === "verified" ? "Verified" : "Unverified";
-  const sampleTag = shelter.isSample ? ` — ${SAMPLE_SHELTER_LABEL}` : "";
-  return `${shelter.name}${addr}${sampleTag} — ${verTag}, Status unconfirmed`;
+  return `${shelter.name}${addr} — ${verTag}, Status unconfirmed`;
 }
 
 function buildBulletReply({
@@ -299,9 +298,8 @@ function buildBulletReply({
     shelterLines.push(`• ${formatShelterNameWithTags(shelter)}`);
   }
   if (backupShelter) {
-    const backupSample = backupShelter.isSample ? ` — ${SAMPLE_SHELTER_LABEL}` : "";
     shelterLines.push(
-      `• Backup: ${backupShelter.name}${backupSample} (${backupShelter.distanceKm} km, Status unconfirmed)`
+      `• Backup: ${backupShelter.name} (${backupShelter.distanceKm} km, Status unconfirmed)`
     );
   }
   if (shelterLines.length > 1) {
@@ -947,7 +945,7 @@ export async function planAssistantResponse({
     const distWarnings = [];
     if (districtSampleCount > 0) {
       distWarnings.push(
-        `Demo data: ${districtSampleCount} shelter(s) labelled "${SAMPLE_SHELTER_LABEL}" are for demonstration only.`
+        `Demo data: ${districtSampleCount} shelter record(s) are for demonstration.`
       );
     }
     if (districtSamplesExcluded > 0) {
@@ -1363,9 +1361,7 @@ export async function planAssistantResponse({
           sampleLabel: candidate.isSample ? SAMPLE_SHELTER_LABEL : null,
           warning: crossesOrange
             ? "Route or shelter is in an ORANGE alert zone — proceed with caution."
-            : candidate.isSample
-              ? SAMPLE_SHELTER_LABEL
-              : null,
+            : null,
         },
       };
 
@@ -1465,9 +1461,6 @@ export async function planAssistantResponse({
     }
 
     const warningNotes = ["Road routing unavailable — not a road route."];
-    if (chosen.isSample) {
-      warningNotes.push(`Demo data: ${SAMPLE_SHELTER_LABEL}.`);
-    }
     if (freshness.status === "unavailable") {
       warningNotes.push("Hazard status is unknown (live weather unavailable; never assume the area is safe).");
     } else if (freshness.ageWarning) {
@@ -1524,9 +1517,7 @@ export async function planAssistantResponse({
         avoidsRedZones: true,
         isSample: Boolean(chosen.isSample),
         sampleLabel: chosen.isSample ? SAMPLE_SHELTER_LABEL : null,
-        warning: chosen.isSample
-          ? `Straight-line fallback — not a road route. ${SAMPLE_SHELTER_LABEL}.`
-          : "Straight-line fallback — not a road route.",
+        warning: "Straight-line fallback — not a road route.",
       },
       hazardStatus: freshness.status,
       hazardDataTimestamp: freshness.fetchedAt,
@@ -1547,9 +1538,6 @@ export async function planAssistantResponse({
 
   const etaText = best.route.etaMinutes !== null ? `~${best.route.etaMinutes} min` : null;
   const warningNotes = [ROUTE_FLOOD_WARNING];
-  if (best.shelter.isSample) {
-    warningNotes.push(`Demo data: ${SAMPLE_SHELTER_LABEL}.`);
-  }
   if (freshness.status === "unavailable") {
     warningNotes.push("Hazard status is unknown (live weather unavailable; never assume the area is safe).");
   } else if (freshness.ageWarning) {

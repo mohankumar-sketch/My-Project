@@ -65,10 +65,8 @@ describe("Phase 3: assistantActionExecutor", () => {
       "Directions",
       "Telemetry",
     ]);
-    expect(shelterRes.sampleNotice).toBe("Sample - not a real shelter");
-    expect(shelterRes.buttons.find((b) => b.label === "Route").isSample).toBe(true);
     expect(shelterRes.buttons.find((b) => b.label === "Directions").requiresConfirmation).toBe(true);
-    expect(shelterRes.buttons.find((b) => b.label === "Directions").confirmText).toContain(
+    expect(shelterRes.buttons.find((b) => b.label === "Directions").confirmText).not.toContain(
       "Sample - not a real shelter"
     );
   });
@@ -127,7 +125,7 @@ describe("Phase 3: assistantActionExecutor", () => {
     expect(extractSubmitPlaceQuery("near me", { knownDistrictNames: districts })).toBeNull();
   });
 
-  it("renders contextual buttons and 'Sample - not a real shelter' note in AlertxAiPanel", () => {
+  it("renders contextual buttons cleanly without 'Sample - not a real shelter' box in AlertxAiPanel", () => {
     const html = renderToStaticMarkup(
       createElement(AlertxAiPanel, {
         messages: [
@@ -135,18 +133,17 @@ describe("Phase 3: assistantActionExecutor", () => {
             id: "a1",
             role: "assistant",
             text: "Found Nellore Demo Shelter",
-            sampleNotice: "Sample - not a real shelter",
             actions: [
-              { type: "locate", label: "Locate", isSample: true },
-              { type: "route", label: "Route", isSample: true },
-              { type: "confirm_directions", label: "Directions", requiresConfirmation: true, isSample: true },
+              { type: "locate", label: "Locate" },
+              { type: "route", label: "Route" },
+              { type: "confirm_directions", label: "Directions", requiresConfirmation: true },
               { type: "telemetry", label: "Telemetry" },
             ],
           },
         ],
       })
     );
-    expect(html).toContain("Sample - not a real shelter");
+    expect(html).not.toContain("Sample - not a real shelter");
     expect(html).toContain("Locate");
     expect(html).toContain("Route");
     expect(html).toContain("Directions");

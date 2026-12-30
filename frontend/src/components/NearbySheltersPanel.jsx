@@ -236,11 +236,6 @@ export default function NearbySheltersPanel({
                           )}
                           <span>{isVerified ? "Verified" : "Unverified"}</span>
                         </span>
-                        {shelter?.isSample && (
-                          <span className="ds-shelter-sample-badge">
-                            {shelter.sampleLabel || "Sample - not a real shelter"}
-                          </span>
-                        )}
                       </div>
                       <span className="ds-shelter-address">{address}</span>
                     </div>

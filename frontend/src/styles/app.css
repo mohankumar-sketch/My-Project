@@ -2622,37 +2622,6 @@ body,
   color: var(--color-text-secondary);
 }
 
-.ds-shelter-sample-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fcd34d;
-  font-size: 10px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.ds-shelter-sample-banner {
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fcd34d;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.ds-shelter-sample-inline {
-  display: block;
-  margin-top: 1px;
-  font-size: 10px;
-  font-weight: 700;
-  color: #92400e;
-}
-
 .ds-shelter-item-dist {
   display: inline-flex;
   align-items: center;
@@ -3578,23 +3547,6 @@ body,
   border-color: rgba(37, 99, 235, 0.35);
   background: #eff6ff;
   color: #1d4ed8;
-}
-
-.ds-ai-action-btn--sample {
-  border-style: dashed;
-  border-color: #d97706;
-}
-
-.ds-ai-sample-note {
-  display: inline-block;
-  align-self: flex-start;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fcd34d;
-  font-size: 10.5px;
-  font-weight: 700;
 }
 
 .ds-ai-confirm-bar {

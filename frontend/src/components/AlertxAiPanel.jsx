@@ -139,7 +139,6 @@ function renderMessageBody(text) {
 
 function MessageActionButtons({
   actions = [],
-  sampleNotice = null,
   onActionClick,
   onCopy,
   onNativeShare,
@@ -186,11 +185,6 @@ function MessageActionButtons({
 
   return (
     <div className="ds-ai-action-group">
-      {sampleNotice && (
-        <span className="ds-ai-sample-note" role="note">
-          {sampleNotice}
-        </span>
-      )}
       <div className="ds-ai-action-row">
         {actions.map((action, idx) => {
           const key = `${msgId}-act-${idx}`;
@@ -229,7 +223,7 @@ function MessageActionButtons({
               <button
                 key={key}
                 type="button"
-                className={`ds-ai-action-btn ${action.isSample ? "ds-ai-action-btn--sample" : ""}`}
+                className="ds-ai-action-btn"
                 title={action.title || action.label}
                 aria-label={action.title || action.label}
                 onClick={() => setPendingConfirmIdx(idx)}
@@ -244,7 +238,7 @@ function MessageActionButtons({
               <button
                 key={key}
                 type="button"
-                className={`ds-ai-action-btn ${action.isSample ? "ds-ai-action-btn--sample" : ""}`}
+                className="ds-ai-action-btn"
                 title={action.title || action.label}
                 aria-label={action.title || action.label}
                 onClick={() => onActionClick?.(action)}
@@ -259,7 +253,7 @@ function MessageActionButtons({
               <button
                 key={key}
                 type="button"
-                className={`ds-ai-action-btn ds-ai-action-btn--primary ${action.isSample ? "ds-ai-action-btn--sample" : ""}`}
+                className="ds-ai-action-btn ds-ai-action-btn--primary"
                 title={action.title || action.label}
                 aria-label={action.title || action.label}
                 onClick={() => onActionClick?.(action)}
@@ -871,7 +865,6 @@ export default function AlertxAiPanel({
                       <MessageActionButtons
                         msgId={msg.id}
                         actions={msg.actions}
-                        sampleNotice={msg.sampleNotice || null}
                         onActionClick={onActionClick}
                       />
                     )}

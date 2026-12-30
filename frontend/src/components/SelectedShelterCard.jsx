@@ -70,11 +70,6 @@ export default function SelectedShelterCard({
             <h2 className="ds-selected-shelter-name">
               {shelter.name || "Unnamed shelter"}
             </h2>
-            {shelter.isSample && (
-              <span className="ds-shelter-sample-badge">
-                {shelter.sampleLabel || "Sample - not a real shelter"}
-              </span>
-            )}
           </div>
         </div>
 

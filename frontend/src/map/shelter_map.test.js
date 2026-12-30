@@ -71,7 +71,7 @@ describe("shelter_map helpers", () => {
     expect(html).not.toContain("status unconfirmed");
   });
 
-  it("shows 'Sample - not a real shelter' label and dashed badge on sample map markers", () => {
+  it("does not render 'Sample - not a real shelter' orange box or badge on sample map markers", () => {
     const sample = {
       name: "Demo Cyclone Shelter",
       district: "Nellore",
@@ -80,14 +80,14 @@ describe("shelter_map helpers", () => {
       sampleLabel: "Sample - not a real shelter",
     };
     const html = buildShelterPopupHtml(sample);
-    expect(html).toContain("Sample - not a real shelter");
+    expect(html).not.toContain("Sample - not a real shelter");
 
     const svg = buildShelterIconSvg(sample);
-    expect(svg).toContain('stroke-dasharray="3 2"');
-    expect(svg).toContain(">S<");
+    expect(svg).not.toContain('stroke-dasharray="3 2"');
+    expect(svg).not.toContain(">S<");
 
     const opts = buildShelterMarkerIconOptions(sample, { zoom: 12 });
-    expect(opts.className).toContain("ds-shelter-svg-marker--sample");
+    expect(opts.className).not.toContain("ds-shelter-svg-marker--sample");
   });
 
   it("distinguishes verified vs unverified marker styles", () => {

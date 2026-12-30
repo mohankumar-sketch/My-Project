@@ -202,7 +202,7 @@ describe("assistantService (Phase 2 rules)", () => {
     // Non-emergency still lists real (unverified) shelters before closer samples.
     assert.equal(nonEmergency.chosenShelter.id, "OSM-REAL");
     assert.ok(nonEmergency.backupShelter?.isSample);
-    assert.match(nonEmergency.reply, /Sample - not a real shelter/);
+    assert.doesNotMatch(nonEmergency.reply, /Sample - not a real shelter/);
     assert.ok(nonEmergency.reply.includes("**Shelter**"));
     assert.ok(nonEmergency.reply.includes("Unverified"));
     assert.ok(nonEmergency.reply.includes("**Distance and ETA**"));

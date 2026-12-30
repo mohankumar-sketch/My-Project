@@ -66,7 +66,7 @@ describe("ShelterDetailsBlock helpers", () => {
     expect(buildGoogleMapsDirectionsUrl({ destination: null })).toBeNull();
   });
 
-  it("renders 'Sample - not a real shelter' and 'Demo data' note, listing real shelters first", () => {
+  it("keeps 'Demo data' note, lists real shelters first, and omits 'Sample - not a real shelter' box", () => {
     const sample = {
       id: "sample-1",
       name: "Demo Shelter",
@@ -89,7 +89,7 @@ describe("ShelterDetailsBlock helpers", () => {
     };
 
     const detailsHtml = renderToStaticMarkup(createElement(ShelterDetailsBlock, { shelter: sample }));
-    expect(detailsHtml).toContain("Sample - not a real shelter");
+    expect(detailsHtml).not.toContain("Sample - not a real shelter");
 
     const panelHtml = renderToStaticMarkup(
       createElement(NearbySheltersPanel, {
@@ -98,17 +98,17 @@ describe("ShelterDetailsBlock helpers", () => {
       })
     );
     expect(panelHtml).toContain("Demo data");
-    expect(panelHtml).toContain("Sample - not a real shelter");
+    expect(panelHtml).not.toContain("Sample - not a real shelter");
     expect(panelHtml.indexOf("Real OSM Shelter")).toBeLessThan(panelHtml.indexOf("Demo Shelter"));
 
     const cardHtml = renderToStaticMarkup(
       createElement(SelectedShelterCard, { shelter: sample })
     );
-    expect(cardHtml).toContain("Sample - not a real shelter");
+    expect(cardHtml).not.toContain("Sample - not a real shelter");
 
     const nearestHtml = renderToStaticMarkup(
       createElement(PopupCard, { title: "You are here", shelters: [sample] })
     );
-    expect(nearestHtml).toContain("Sample - not a real shelter");
+    expect(nearestHtml).not.toContain("Sample - not a real shelter");
   });
 });

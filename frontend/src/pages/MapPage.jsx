@@ -2180,7 +2180,7 @@ export default function MapPage({
         }
         const enrichedRes = geocodedPlace ? { ...res, geocodedPlace } : res;
 
-        const { buttons: replyActions, sampleNotice } = buildReplyActionButtons(enrichedRes, {
+        const { buttons: replyActions } = buildReplyActionButtons(enrichedRes, {
           userPosition: livePosition || userPosition,
           lastPlace: aiLastPlaceRef.current,
           isAuthenticated: Boolean(authUser),
@@ -2194,7 +2194,6 @@ export default function MapPage({
           progressSteps: Array.isArray(res.progressSteps) ? res.progressSteps : [],
           warnings: Array.isArray(res.warnings) ? res.warnings : [],
           actions: replyActions,
-          sampleNotice,
         };
 
         let nextExcluded = aiExcludedIds;
@@ -2931,17 +2930,7 @@ export default function MapPage({
               <div className="ds-route-bar-text">
                 <strong>{routeInfo.label}:</strong> {routeInfo.distanceKm} km
                 {routeInfo.etaMinutes !== null ? ` · ETA ${routeInfo.etaMinutes} min` : ""}
-                {(selectedShelter?.isSample || routeInfo?.isSample)
-                  ? ` · ${selectedShelter?.sampleLabel || routeInfo?.sampleLabel || "Sample - not a real shelter"}`
-                  : ""}
-                {routeInfo.warning &&
-                !(
-                  (selectedShelter?.isSample || routeInfo?.isSample) &&
-                  routeInfo.warning ===
-                    (selectedShelter?.sampleLabel || routeInfo?.sampleLabel || "Sample - not a real shelter")
-                )
-                  ? ` — ${routeInfo.warning}`
-                  : ""}
+                {routeInfo.warning ? ` — ${routeInfo.warning}` : ""}
               </div>
               <button
                 type="button"

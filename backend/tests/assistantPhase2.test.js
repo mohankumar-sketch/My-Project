@@ -26,7 +26,7 @@ describe("Phase 2: District shelters, hiding samples, IST, route there", () => {
     assert.match(ist, /06:00/);
   });
 
-  it("'nellore safe shelters' works without GPS and shows its 2 samples labelled 'Sample - not a real shelter'", async () => {
+  it("'nellore safe shelters' works without GPS and shows its 2 demo shelters without sample box label", async () => {
     const { sheltersGeoJson, censusData } = await loadRealData();
     const res = await planAssistantResponse({
       message: "nellore safe shelters",
@@ -44,13 +44,13 @@ describe("Phase 2: District shelters, hiding samples, IST, route there", () => {
     assert.equal(res.place, "Sri Potti Sriramulu Nellore");
     assert.equal(res.needsClarification, false);
     assert.equal(res.listedShelters.length, 2);
-    assert.ok(res.listedShelters.every((s) => s.isSample && s.sampleLabel === "Sample - not a real shelter"));
-    assert.match(res.reply, /Sample - not a real shelter/);
+    assert.ok(res.listedShelters.every((s) => s.isSample));
+    assert.doesNotMatch(res.reply, /Sample - not a real shelter/);
     assert.match(res.reply, /Demo data/i);
     assert.match(res.reply, /IST/);
   });
 
-  it("'konaseema safe shelters' lists 3 real unverified shelters FIRST, then 2 labelled samples without GPS", async () => {
+  it("'konaseema safe shelters' lists 3 real unverified shelters FIRST, then 2 demo shelters without GPS", async () => {
     const { sheltersGeoJson, censusData } = await loadRealData();
     const res = await planAssistantResponse({
       message: "konaseema safe shelters",
@@ -71,7 +71,7 @@ describe("Phase 2: District shelters, hiding samples, IST, route there", () => {
     assert.ok(res.listedShelters.slice(3, 5).every((s) => s.district === "Dr. B.R. Ambedkar Konaseema" && s.isSample));
     assert.match(res.reply, /Unverified/);
     assert.match(res.reply, /Status unconfirmed/);
-    assert.match(res.reply, /Sample - not a real shelter/);
+    assert.doesNotMatch(res.reply, /Sample - not a real shelter/);
     assert.match(res.reply, /IST/);
     assert.match(res.reply, /Antarvedi Cyclone Shelter/);
 

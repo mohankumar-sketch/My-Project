@@ -2,7 +2,6 @@
 // submit-only town/address extraction, and Windy URL-only action executor.
 
 import { buildGoogleMapsDirectionsUrl } from "../components/ShelterDetailsBlock.jsx";
-import { SAMPLE_SHELTER_LABEL } from "./shelter_loader.js";
 
 export const ALLOWED_MAP_TYPES = Object.freeze(["standard", "satellite", "windy"]);
 
@@ -280,7 +279,6 @@ export function extractSubmitPlaceQuery(rawText, { knownDistrictNames = [] } = {
  * - Locate, Route, Directions, Telemetry only where relevant.
  * - Call 112 (and 108 if medical) with confirmation for emergencies / unsupported disasters / RED zone.
  * - Share location with confirmation whenever someone needs help.
- * - Preserves "Sample - not a real shelter" on every button/group targeting a sample shelter.
  */
 export function buildReplyActionButtons(
   res = {},
@@ -293,8 +291,6 @@ export function buildReplyActionButtons(
 ) {
   const intent = res?.intent || "unrelated";
   const buttons = [];
-  const sampleTarget = Boolean(res?.chosenShelter?.isSample);
-  const sampleLabel = res?.chosenShelter?.sampleLabel || SAMPLE_SHELTER_LABEL;
 
   const isEmergency = intent === "emergency";
   const isUnsupported = intent === "unsupported_disaster";
@@ -346,7 +342,7 @@ export function buildReplyActionButtons(
   // For unsupported disasters (e.g. fire), greetings, etc.: NEVER show cyclone shelter / route buttons.
   // Note: for "unrelated" / unsure replies, Call 112 stays available above (added via noRealShelters/call_emergency).
   if (isUnsupported || NO_ACTION_INTENTS.has(intent) || intent === "medical_no_diagnose") {
-    return { buttons, sampleNotice: null };
+    return { buttons };
   }
 
   const shelter = res?.chosenShelter || null;
@@ -358,8 +354,6 @@ export function buildReplyActionButtons(
           latitude: shelter.latitude,
           longitude: shelter.longitude,
           name: shelter.name,
-          isSample: Boolean(shelter.isSample),
-          sampleLabel: shelter.isSample ? sampleLabel : null,
           shelter,
         }
       : res?.geocodedPlace &&
@@ -369,11 +363,9 @@ export function buildReplyActionButtons(
             latitude: res.geocodedPlace.latitude,
             longitude: res.geocodedPlace.longitude,
             name: res.geocodedPlace.name,
-            isSample: false,
-            sampleLabel: null,
           }
         : res?.place
-          ? { district: res.place, name: res.place, isSample: false, sampleLabel: null }
+          ? { district: res.place, name: res.place }
           : lastPlace &&
               typeof lastPlace.latitude === "number" &&
               typeof lastPlace.longitude === "number" &&
@@ -382,8 +374,6 @@ export function buildReplyActionButtons(
                 latitude: lastPlace.latitude,
                 longitude: lastPlace.longitude,
                 name: lastPlace.name,
-                isSample: false,
-                sampleLabel: null,
               }
             : null;
 
@@ -400,10 +390,8 @@ export function buildReplyActionButtons(
     buttons.push({
       type: "locate",
       label: "Locate",
-      title: locateTarget.isSample ? `Locate (${sampleLabel})` : `Locate ${locateTarget.name || "on map"}`,
+      title: `Locate ${locateTarget.name || "on map"}`,
       target: locateTarget,
-      isSample: Boolean(locateTarget.isSample),
-      sampleLabel: locateTarget.isSample ? sampleLabel : null,
     });
   }
 
@@ -421,10 +409,8 @@ export function buildReplyActionButtons(
     buttons.push({
       type: "route",
       label: "Route",
-      title: shelter.isSample ? `Route (${sampleLabel})` : `Show route to ${shelter.name || "shelter"}`,
+      title: `Show route to ${shelter.name || "shelter"}`,
       shelter,
-      isSample: Boolean(shelter.isSample),
-      sampleLabel: shelter.isSample ? sampleLabel : null,
     });
   }
 
@@ -457,14 +443,10 @@ export function buildReplyActionButtons(
         type: "confirm_directions",
         label: "Directions",
         href: url,
-        title: dirDest.isSample ? `Directions (${sampleLabel})` : "Open directions in Google Maps",
-        confirmText: dirDest.isSample
-          ? `${sampleLabel}. Open Google Maps directions anyway?`
-          : "Open Google Maps directions in a new tab?",
+        title: "Open directions in Google Maps",
+        confirmText: "Open Google Maps directions in a new tab?",
         confirmLabel: "Open Directions",
         requiresConfirmation: true,
-        isSample: Boolean(dirDest.isSample),
-        sampleLabel: dirDest.isSample ? sampleLabel : null,
       });
     }
   }
@@ -520,10 +502,7 @@ export function buildReplyActionButtons(
     }
   }
 
-  const hasSampleBtn = buttons.some((b) => b.isSample);
-  const sampleNotice = sampleTarget || hasSampleBtn ? sampleLabel : null;
-
-  return { buttons, sampleNotice };
+  return { buttons };
 }
 
 /**
